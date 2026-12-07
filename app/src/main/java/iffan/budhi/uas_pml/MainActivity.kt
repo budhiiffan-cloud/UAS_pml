@@ -1,0 +1,295 @@
+package iffan.budhi.uas_pml
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavType
+import androidx.navigation.compose.*
+import androidx.navigation.navArgument
+import iffan.budhi.uas_pml.ui.TamafarmViewModel
+import iffan.budhi.uas_pml.ui.screens.*
+import iffan.budhi.uas_pml.ui.theme.*
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+private data class BottomTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val initialOrderCode = intent?.getStringExtra("order_code")
+
+        setContent {
+            TamafarmTheme {
+                TamafarmRoot(initialOrderCode = initialOrderCode)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TamafarmRoot(
+    initialOrderCode: String?,
+    vm: TamafarmViewModel = viewModel()
+) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        val perms = mutableListOf(
+            Manifest.permission.CAMERA,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permLauncher.launch(perms.toTypedArray())
+    }
+
+    LaunchedEffect(initialOrderCode) {
+        if (!initialOrderCode.isNullOrBlank()) {
+            nav.navigate("order_detail/$initialOrderCode")
+        }
+    }
+
+    LaunchedEffect(ui.message, ui.error) {
+        val text = ui.error ?: ui.message
+        if (!text.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(text)
+            vm.clearBanner()
+        }
+    }
+
+    val tabs = listOf(
+        BottomTab("home", "Beranda", Icons.Default.Home),
+        BottomTab("orders", "Pesanan", Icons.Default.ReceiptLong),
+        BottomTab("scan_ai", "Scan AI", Icons.Default.CameraAlt),
+        BottomTab("consult", "Konsultasi", Icons.Default.SupportAgent),
+        BottomTab("profile", "Profil", Icons.Default.Person)
+    )
+
+    val navBackStackEntry by nav.currentBackStackEntryAsState()
+    val currentDest = navBackStackEntry?.destination
+    val showBottomBar = tabs.any { it.route == currentDest?.route }
+
+    Scaffold(
+        containerColor = FoamBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(containerColor = PureWhite) {
+                    tabs.forEach { tab ->
+                        val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                nav.navigate(tab.route) {
+                                    popUpTo("home") { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = ShellRed,
+                                selectedTextColor = TankTeal,
+                                indicatorColor = MistBorder
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding)) {
+            NavHost(navController = nav, startDestination = "home") {
+                composable("home") {
+                    HomeCatalogScreen(
+                        ui = ui,
+                        vm = vm,
+                        onOpenCart = { nav.navigate("cart") },
+                        onOpenScanAi = { nav.navigate("scan_ai") },
+                        onOpenWebPortal = {
+                            val encodedUrl = URLEncoder.encode(ui.baseUrl, StandardCharsets.UTF_8.name())
+                            nav.navigate("webview?url=$encodedUrl&title=Portal+Web+Tamafarm")
+                        },
+                        onOpenAuth = { nav.navigate("auth") }
+                    )
+                }
+
+                composable("auth") {
+                    AuthScreen(ui = ui, vm = vm, onDone = { nav.popBackStack() })
+                }
+
+                composable("cart") {
+                    CartScreen(
+                        ui = ui,
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onCheckout = {
+                            if (ui.isLoggedIn) nav.navigate("checkout")
+                            else nav.navigate("auth")
+                        }
+                    )
+                }
+
+                composable("checkout") {
+                    CheckoutScreen(
+                        ui = ui,
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onOrderCreated = { code ->
+                            nav.navigate("order_detail/$code") {
+                                popUpTo("home")
+                            }
+                        }
+                    )
+                }
+
+                composable("orders") {
+                    OrdersScreen(
+                        ui = ui,
+                        vm = vm,
+                        onOpenDetail = { code -> nav.navigate("order_detail/$code") },
+                        onOpenQrScanner = { nav.navigate("qr_scanner") },
+                        onOpenAuth = { nav.navigate("auth") }
+                    )
+                }
+
+                composable(
+                    route = "order_detail/{code}",
+                    arguments = listOf(navArgument("code") { type = NavType.StringType })
+                ) { backStack ->
+                    val code = backStack.arguments?.getString("code").orEmpty()
+                    OrderDetailScreen(
+                        code = code,
+                        ui = ui,
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onOpenWebView = { url, title ->
+                            val eUrl = URLEncoder.encode(url, StandardCharsets.UTF_8.name())
+                            val eTitle = URLEncoder.encode(title, StandardCharsets.UTF_8.name())
+                            nav.navigate("webview?url=$eUrl&title=$eTitle")
+                        },
+                        onCaptureProof = { oCode, oId, jenis ->
+                            nav.navigate("proof_capture/$oCode/$oId/$jenis")
+                        }
+                    )
+                }
+
+                composable("scan_ai") {
+                    CameraXScreen(
+                        mode = CameraMode.TFLITE_SCAN,
+                        ui = ui,
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onQrDetected = {},
+                        onOpenConsultWithScan = { nav.navigate("consult") },
+                        onProofUploaded = {}
+                    )
+                }
+
+                composable("qr_scanner") {
+                    CameraXScreen(
+                        mode = CameraMode.QR_ORDER,
+                        ui = ui,
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onQrDetected = { code ->
+                            nav.navigate("order_detail/$code") {
+                                popUpTo("orders")
+                            }
+                        },
+                        onOpenConsultWithScan = {},
+                        onProofUploaded = {}
+                    )
+                }
+
+                composable(
+                    route = "proof_capture/{code}/{orderId}/{jenis}",
+                    arguments = listOf(
+                        navArgument("code") { type = NavType.StringType },
+                        navArgument("orderId") { type = NavType.IntType },
+                        navArgument("jenis") { type = NavType.StringType }
+                    )
+                ) { backStack ->
+                    val code = backStack.arguments?.getString("code").orEmpty()
+                    val orderId = backStack.arguments?.getInt("orderId") ?: 0
+                    val jenis = backStack.arguments?.getString("jenis") ?: "pelunasan"
+                    CameraXScreen(
+                        mode = CameraMode.PROOF_CAPTURE,
+                        ui = ui,
+                        vm = vm,
+                        proofOrderCode = code,
+                        proofOrderId = orderId,
+                        proofJenis = jenis,
+                        onBack = { nav.popBackStack() },
+                        onQrDetected = {},
+                        onOpenConsultWithScan = {},
+                        onProofUploaded = { nav.popBackStack() }
+                    )
+                }
+
+                composable("consult") {
+                    ConsultScreen(
+                        ui = ui,
+                        vm = vm,
+                        onOpenCameraScan = { nav.navigate("scan_ai") }
+                    )
+                }
+
+                composable("profile") {
+                    ProfileAndSecurityScreen(
+                        ui = ui,
+                        vm = vm,
+                        onOpenAuth = { nav.navigate("auth") }
+                    )
+                }
+
+                composable(
+                    route = "webview?url={url}&title={title}",
+                    arguments = listOf(
+                        navArgument("url") { type = NavType.StringType; defaultValue = ui.baseUrl },
+                        navArgument("title") { type = NavType.StringType; defaultValue = "Tamafarm Web" }
+                    )
+                ) { backStack ->
+                    val url = backStack.arguments?.getString("url").orEmpty().ifBlank { ui.baseUrl }
+                    val title = backStack.arguments?.getString("title").orEmpty().ifBlank { "Tamafarm Web" }
+                    WebViewScreen(
+                        url = url,
+                        title = title,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
+            }
+        }
+    }
+}

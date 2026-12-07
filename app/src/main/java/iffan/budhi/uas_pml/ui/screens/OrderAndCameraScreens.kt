@@ -1,0 +1,679 @@
+package iffan.budhi.uas_pml.ui.screens
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageFormat
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.YuvImage
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import iffan.budhi.uas_pml.ui.MainUiState
+import iffan.budhi.uas_pml.ui.TamafarmViewModel
+import iffan.budhi.uas_pml.ui.theme.*
+import iffan.budhi.uas_pml.utils.extractOrderCodeFromQr
+import iffan.budhi.uas_pml.utils.formatOrderStatus
+import iffan.budhi.uas_pml.utils.formatRupiah
+import iffan.budhi.uas_pml.utils.generateQrBitmap
+import org.osmdroid.util.GeoPoint
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+
+enum class CameraMode {
+    TFLITE_SCAN,
+    QR_ORDER,
+    PROOF_CAPTURE
+}
+
+@Composable
+fun OrdersScreen(
+    ui: MainUiState,
+    vm: TamafarmViewModel,
+    onOpenDetail: (String) -> Unit,
+    onOpenQrScanner: () -> Unit,
+    onOpenAuth: () -> Unit
+) {
+    LaunchedEffect(ui.isLoggedIn) {
+        if (ui.isLoggedIn) vm.loadOrders()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(FoamBg)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("Pesanan Saya", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
+                Text(
+                    text = if (ui.firestoreSnapshots.isNotEmpty()) "Firestore Real-time aktif (${ui.firestoreSnapshots.size})"
+                    else "Pantau penawaran, bayar & lacak pengiriman",
+                    fontSize = 11.sp,
+                    color = KelpGreen
+                )
+            }
+            FilledTonalButton(onClick = onOpenQrScanner) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Scan QR", fontSize = 12.sp)
+            }
+        }
+
+        if (!ui.isLoggedIn) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Silakan masuk untuk melihat daftar pesanan.", color = SlateMuted)
+                    Button(onClick = onOpenAuth, colors = ButtonDefaults.buttonColors(containerColor = ShellRed)) {
+                        Text("Masuk Sekarang")
+                    }
+                }
+            }
+        } else if (ui.orders.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Belum ada pesanan.", color = SlateMuted)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { vm.loadOrders() }) { Text("Muat Ulang") }
+                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(ui.orders, key = { it.kodePesanan }) { ord ->
+                    val liveStatus = ui.firestoreSnapshots[ord.kodePesanan]?.statusPesanan
+                        ?.takeIf { it.isNotBlank() } ?: ord.statusPesanan
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = PureWhite),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenDetail(ord.kodePesanan) }
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(ord.kodePesanan, fontWeight = FontWeight.ExtraBold, color = TankTeal)
+                                Surface(color = MistBorder, shape = RoundedCornerShape(10.dp)) {
+                                    Text(
+                                        text = formatOrderStatus(liveStatus),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TankTeal,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(ord.tanggal.take(10), fontSize = 12.sp, color = SlateMuted)
+                                Text(formatRupiah(ord.total), fontWeight = FontWeight.Bold, color = ShellRed)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun OrderDetailScreen(
+    code: String,
+    ui: MainUiState,
+    vm: TamafarmViewModel,
+    onBack: () -> Unit,
+    onOpenWebView: (String, String) -> Unit,
+    onCaptureProof: (String, Int, String) -> Unit
+) {
+    LaunchedEffect(code) {
+        vm.loadOrderDetail(code)
+    }
+
+    val order = ui.selectedOrderDetail
+    val qrBitmap = remember(code) { generateQrBitmap(code, 300) }
+    val context = LocalContext.current
+
+    val galleryProofLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null && order != null) {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null) {
+                val jenis = if (order.bolehDp && order.totalDibayar <= 0.0) "dp" else "pelunasan"
+                vm.uploadProofViaSupabase(order.kodePesanan, order.idPesanan, jenis, bytes)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(FoamBg)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = TankTeal)
+            }
+            Text("Detail Pesanan $code", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TankTeal)
+        }
+
+        if (order == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = TankTeal)
+            }
+            return
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Status & Firestore Live Card + QR Code
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Status Pesanan", fontSize = 12.sp, color = SlateMuted)
+                        Text(formatOrderStatus(order.statusPesanan), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
+                        Text("Penawaran: ${order.statusPenawaran ?: "menunggu"}", fontSize = 12.sp, color = KelpGreen)
+                        Text("Total: ${formatRupiah(order.total)}", fontWeight = FontWeight.Bold, color = ShellRed)
+                        Text("Terbayar: ${formatRupiah(order.totalDibayar)}", fontSize = 12.sp, color = SlateMuted)
+                    }
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "QR Pesanan",
+                            modifier = Modifier.size(86.dp)
+                        )
+                    }
+                }
+            }
+
+            // Penawaran Decision
+            if (order.statusPenawaran == "menunggu" && order.statusPesanan == "disetujui") {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SandTint)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Penawaran Harga dari Admin", fontWeight = FontWeight.Bold, color = TankTeal)
+                        if (!order.catatanPenawaran.isNullOrBlank()) {
+                            Text(order.catatanPenawaran, fontSize = 13.sp, color = TankTeal)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { vm.decideOffer(order.kodePesanan, "diterima", order.versiPenawaran) },
+                                colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Terima") }
+                            OutlinedButton(
+                                onClick = { vm.decideOffer(order.kodePesanan, "ditolak", order.versiPenawaran) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Tolak", color = ShellRed) }
+                        }
+                    }
+                }
+            }
+
+            // Pembayaran Midtrans (WebView) & Transfer Manual (CameraX + Supabase Storage)
+            if (order.statusPenawaran == "diterima" && order.statusPesanan != "lunas" && order.statusPesanan != "ditolak") {
+                val jenis = if (order.bolehDp && order.totalDibayar <= 0.0) "dp" else "pelunasan"
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Pembayaran (${jenis.uppercase()})", fontWeight = FontWeight.Bold, color = TankTeal)
+
+                        if (order.pembayaranAktif) {
+                            Button(
+                                onClick = {
+                                    vm.startMidtransPayment(order.kodePesanan, jenis) { url ->
+                                        onOpenWebView(url, "Midtrans Snap ${order.kodePesanan}")
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = TankTeal),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Bayar via Midtrans (WebView)")
+                            }
+                            OutlinedButton(
+                                onClick = { vm.refreshMidtransStatus(order.kodePesanan) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Cek Status Pembayaran Midtrans")
+                            }
+                        }
+
+                        order.transfer?.let { tf ->
+                            if (!tf.bank.isNullOrBlank()) {
+                                Text(
+                                    "Rekening: ${tf.bank} - ${tf.account} (${tf.holder})",
+                                    fontSize = 12.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onCaptureProof(order.kodePesanan, order.idPesanan, jenis) },
+                                colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Foto Bukti (Supabase)", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { galleryProofLauncher.launch("image/*") },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Pilih Galeri", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // OpenStreetMaps Rute Pengiriman
+            val destLat = order.dataPengiriman?.latitude
+            val destLon = order.dataPengiriman?.longitude
+            if (destLat != null && destLon != null) {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Peta Rute Pengiriman (OpenStreetMaps)", fontWeight = FontWeight.Bold, color = TankTeal)
+                        Box(modifier = Modifier.fillMaxWidth().height(190.dp)) {
+                            OsmInteractiveMap(
+                                origin = ui.osmRoute.origin,
+                                destination = GeoPoint(destLat, destLon),
+                                routePoints = ui.osmRoute.routePoints,
+                                interactivePicker = false,
+                                onPickDestination = {},
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Text(
+                            text = String.format("Jarak rute: %.1f km • Estimasi %d mnt", ui.osmRoute.distanceKm, ui.osmRoute.durationMinutes),
+                            fontSize = 12.sp,
+                            color = KelpGreen
+                        )
+                    }
+                }
+            }
+
+            // Konfirmasi Diterima
+            if (order.pengiriman?.statusPengiriman == "dikirim") {
+                Button(
+                    onClick = { vm.confirmOrderReceived(order.kodePesanan) },
+                    colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Konfirmasi Pesanan Diterima", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // Item Pesanan
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Daftar Item", fontWeight = FontWeight.Bold, color = TankTeal)
+                    order.items.forEach { it ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${it.jumlah} ${it.satuan} ${it.namaProduk}", fontSize = 13.sp, color = TankTeal)
+                            Text(formatRupiah(it.subtotal), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+fun CameraXScreen(
+    mode: CameraMode,
+    ui: MainUiState,
+    vm: TamafarmViewModel,
+    proofOrderCode: String? = null,
+    proofOrderId: Int = 0,
+    proofJenis: String = "pelunasan",
+    onBack: () -> Unit,
+    onQrDetected: (String) -> Unit,
+    onOpenConsultWithScan: () -> Unit,
+    onProofUploaded: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var qrFoundOnce by remember { mutableStateOf(false) }
+
+    val galleryTfliteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            if (bmp != null) vm.classifyLobsterBitmap(bmp)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { executor.shutdown() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TankTeal)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = PureWhite)
+            }
+            val title = when (mode) {
+                CameraMode.TFLITE_SCAN -> "Cek Kondisi Lobster (CameraX + TFLite)"
+                CameraMode.QR_ORDER -> "Scan QR Pesanan (CameraX)"
+                CameraMode.PROOF_CAPTURE -> "Foto Bukti Transfer (Supabase)"
+            }
+            Text(title, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(
+                factory = { ctx ->
+                    val previewView = PreviewView(ctx)
+                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                    cameraProviderFuture.addListener({
+                        val cameraProvider = cameraProviderFuture.get()
+                        val preview = Preview.Builder().build().also {
+                            it.surfaceProvider = previewView.surfaceProvider
+                        }
+                        val capture = ImageCapture.Builder().build()
+                        imageCapture = capture
+
+                        val useCases = mutableListOf<androidx.camera.core.UseCase>(preview, capture)
+                        if (mode == CameraMode.QR_ORDER) {
+                            val analysis = ImageAnalysis.Builder()
+                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                .build()
+                                .also { analyzer ->
+                                    analyzer.setAnalyzer(executor) { image ->
+                                        if (!qrFoundOnce) {
+                                            decodeQrFromImageProxy(image)?.let { raw ->
+                                                qrFoundOnce = true
+                                                val orderCode = extractOrderCodeFromQr(raw)
+                                                ContextCompat.getMainExecutor(ctx).execute {
+                                                    onQrDetected(orderCode)
+                                                }
+                                            }
+                                        }
+                                        image.close()
+                                    }
+                                }
+                            useCases.add(analysis)
+                        }
+
+                        runCatching {
+                            cameraProvider.unbindAll()
+                            cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                CameraSelector.DEFAULT_BACK_CAMERA,
+                                *useCases.toTypedArray()
+                            )
+                        }
+                    }, ContextCompat.getMainExecutor(ctx))
+                    previewView
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+
+            if (mode == CameraMode.QR_ORDER) {
+                Surface(
+                    color = TankTeal.copy(alpha = 0.8f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                ) {
+                    Text(
+                        "Arahkan kamera ke QR Code pesanan Tamafarm",
+                        color = PureWhite,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        // Bottom Controls
+        Surface(color = FoamBg, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (mode == CameraMode.TFLITE_SCAN) {
+                    ui.lastScanResult?.let { res ->
+                        Card(colors = CardDefaults.cardColors(containerColor = MistBorder)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text("Hasil TFLite: ${res.label}", fontWeight = FontWeight.Bold, color = TankTeal)
+                                    Text("Keyakinan: ${(res.confidence * 100).toInt()}%", fontSize = 12.sp, color = KelpGreen)
+                                }
+                                Button(
+                                    onClick = onOpenConsultWithScan,
+                                    colors = ButtonDefaults.buttonColors(containerColor = TankTeal)
+                                ) { Text("Tanya AI", fontSize = 12.sp) }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                val cap = imageCapture ?: return@Button
+                                cap.takePicture(
+                                    executor,
+                                    object : ImageCapture.OnImageCapturedCallback() {
+                                        override fun onCaptureSuccess(image: ImageProxy) {
+                                            val bmp = imageProxyToBitmap(image)
+                                            image.close()
+                                            if (bmp != null) vm.classifyLobsterBitmap(bmp)
+                                        }
+
+                                        override fun onError(exception: ImageCaptureException) {}
+                                    }
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Foto & Deteksi") }
+
+                        OutlinedButton(
+                            onClick = { galleryTfliteLauncher.launch("image/*") },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Dari Galeri") }
+                    }
+                } else if (mode == CameraMode.PROOF_CAPTURE && proofOrderCode != null) {
+                    Button(
+                        onClick = {
+                            val cap = imageCapture ?: return@Button
+                            cap.takePicture(
+                                executor,
+                                object : ImageCapture.OnImageCapturedCallback() {
+                                    override fun onCaptureSuccess(image: ImageProxy) {
+                                        val bmp = imageProxyToBitmap(image)
+                                        image.close()
+                                        if (bmp != null) {
+                                            val baos = ByteArrayOutputStream()
+                                            bmp.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                                            vm.uploadProofViaSupabase(proofOrderCode, proofOrderId, proofJenis, baos.toByteArray())
+                                            ContextCompat.getMainExecutor(context).execute {
+                                                onProofUploaded()
+                                            }
+                                        }
+                                    }
+
+                                    override fun onError(exception: ImageCaptureException) {}
+                                }
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    ) {
+                        Text("Ambil Foto & Upload ke Supabase", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun WebViewScreen(
+    url: String,
+    title: String,
+    onBack: () -> Unit
+) {
+    var progress by remember { mutableIntStateOf(0) }
+
+    Column(modifier = Modifier.fillMaxSize().background(PureWhite)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(TankTeal).padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.Close, contentDescription = "Tutup", tint = PureWhite)
+            }
+            Text(title, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+        if (progress in 1..99) {
+            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = ShellRed)
+        }
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+                    }
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            progress = newProgress
+                        }
+                    }
+                    loadUrl(url)
+                }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        )
+    }
+}
+
+private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
+    val plane = image.planes.firstOrNull() ?: return null
+    val raw: Bitmap = if (image.format == ImageFormat.JPEG) {
+        val buf = plane.buffer
+        val bytes = ByteArray(buf.remaining())
+        buf.get(bytes)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    } else {
+        val yBuf = image.planes[0].buffer
+        val uBuf = image.planes[1].buffer
+        val vBuf = image.planes[2].buffer
+        val ySize = yBuf.remaining()
+        val uSize = uBuf.remaining()
+        val vSize = vBuf.remaining()
+        val nv21 = ByteArray(ySize + uSize + vSize)
+        yBuf.get(nv21, 0, ySize)
+        vBuf.get(nv21, ySize, vSize)
+        uBuf.get(nv21, ySize + vSize, uSize)
+        val yuv = YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
+        val out = ByteArrayOutputStream()
+        yuv.compressToJpeg(Rect(0, 0, image.width, image.height), 90, out)
+        val bytes = out.toByteArray()
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    }
+    val rot = image.imageInfo.rotationDegrees
+    if (rot == 0) return raw
+    val m = Matrix().apply { postRotate(rot.toFloat()) }
+    return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+}
+
+private fun decodeQrFromImageProxy(image: ImageProxy): String? {
+    return runCatching {
+        val yPlane = image.planes[0].buffer
+        val data = ByteArray(yPlane.remaining())
+        yPlane.get(data)
+        val source = PlanarYUVLuminanceSource(
+            data, image.width, image.height, 0, 0, image.width, image.height, false
+        )
+        val bitmap = BinaryBitmap(HybridBinarizer(source))
+        MultiFormatReader().decode(bitmap).text
+    }.getOrNull()
+}
