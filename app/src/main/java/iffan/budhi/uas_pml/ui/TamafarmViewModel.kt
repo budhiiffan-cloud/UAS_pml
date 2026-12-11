@@ -50,6 +50,8 @@ data class MainUiState(
     val firebaseUid: String = "",
     val baseUrl: String = "",
     val isLoading: Boolean = false,
+    val isRefreshingCatalog: Boolean = false,
+    val isRefreshingOrders: Boolean = false,
     val message: String? = null,
     val error: String? = null,
 
@@ -262,18 +264,24 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
 
     // --- CATALOG & CART ---
 
-    fun loadCatalog() {
+    fun loadCatalog(showRefreshing: Boolean = false) {
         viewModelScope.launch {
+            if (showRefreshing) _ui.update { it.copy(isRefreshingCatalog = true) }
             runCatching {
                 coroutineScope {
                     val catDeferred = async { c.api.tamafarm().getCategories() }
                     val prodDeferred = async { c.api.tamafarm().getProducts() }
                     val cats = catDeferred.await().body()?.data ?: emptyList()
                     val prods = prodDeferred.await().body()?.data ?: emptyList()
-                    _ui.update { it.copy(categories = cats, products = prods) }
+                    _ui.update { it.copy(categories = cats, products = prods, isRefreshingCatalog = false) }
                 }
             }.onFailure { err ->
-                _ui.update { it.copy(error = "Gagal memuat katalog (${c.session.baseUrl}): ${err.localizedMessage}") }
+                _ui.update {
+                    it.copy(
+                        isRefreshingCatalog = false,
+                        error = "Gagal memuat katalog (${c.session.baseUrl}): ${err.localizedMessage}"
+                    )
+                }
             }
         }
     }
@@ -535,13 +543,16 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
         loadOrders(kategori)
     }
 
-    fun loadOrders(kategori: String? = _ui.value.selectedOrderFilter) {
+    fun loadOrders(kategori: String? = _ui.value.selectedOrderFilter, showRefreshing: Boolean = false) {
         if (!c.session.isLoggedIn()) return
         viewModelScope.launch {
+            if (showRefreshing) _ui.update { it.copy(isRefreshingOrders = true) }
             runCatching {
                 val res = c.api.tamafarm().getOrders(kategori)
                 val list = res.body()?.data?.data ?: emptyList()
-                _ui.update { it.copy(orders = list) }
+                _ui.update { it.copy(orders = list, isRefreshingOrders = false) }
+            }.onFailure {
+                _ui.update { it.copy(isRefreshingOrders = false) }
             }
         }
     }
@@ -572,16 +583,37 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
     private fun attachOrderDetailFirestore(code: String) {
         orderDetailListener?.remove()
         orderDetailListener = c.firebase.listenOrderStatus(code) { snap ->
+            val current = _ui.value.selectedOrderDetail
+            val statusChanged = current?.kodePesanan == code &&
+                ((snap.statusPesanan.isNotBlank() && snap.statusPesanan != current.statusPesanan) ||
+                    (snap.statusPenawaran.isNotBlank() && snap.statusPenawaran != (current.statusPenawaran ?: "")))
+
             _ui.update { state ->
                 val updatedMap = state.firestoreSnapshots.toMutableMap().apply { put(code, snap) }
-                val current = state.selectedOrderDetail
-                val patchedDetail = if (current?.kodePesanan == code && snap.statusPesanan.isNotBlank()) {
-                    current.copy(
+                val latest = state.selectedOrderDetail
+                val patchedDetail = if (latest?.kodePesanan == code && snap.statusPesanan.isNotBlank()) {
+                    latest.copy(
                         statusPesanan = snap.statusPesanan,
-                        statusPenawaran = snap.statusPenawaran.ifBlank { current.statusPenawaran }
+                        statusPenawaran = snap.statusPenawaran.ifBlank { latest.statusPenawaran }
                     )
-                } else current
+                } else latest
                 state.copy(firestoreSnapshots = updatedMap, selectedOrderDetail = patchedDetail)
+            }
+
+            if (statusChanged) {
+                refreshOrderDetailQuiet(code)
+            }
+        }
+    }
+
+    private fun refreshOrderDetailQuiet(code: String) {
+        viewModelScope.launch {
+            runCatching {
+                val res = c.api.tamafarm().getOrderDetail(code)
+                res.body()?.data?.let { detail ->
+                    _ui.update { it.copy(selectedOrderDetail = detail) }
+                }
+                loadOrders(_ui.value.selectedOrderFilter)
             }
         }
     }

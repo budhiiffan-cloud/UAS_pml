@@ -30,8 +30,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "DEFAULT_BASE_URL", "\"${prop("TAMAFARM_BASE_URL", "http://10.0.2.2:8088/")}\"")
-        buildConfigField("String", "SUPABASE_URL", "\"${prop("SUPABASE_URL")}\"")
-        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${prop("SUPABASE_PUBLISHABLE_KEY")}\"")
+        buildConfigField("String", "SUPABASE_URL", "\"${prop("SUPABASE_URL", "https://djachmaybwshyyuoawpm.supabase.co")}\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${prop("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_H-V6lbmdosQt_ofWjg_MqQ_ZkVfUxl6")}\"")
         buildConfigField("String", "SUPABASE_PROOF_BUCKET", "\"${prop("SUPABASE_PROOF_BUCKET", "bukti-pembayaran")}\"")
         buildConfigField("String", "AES_SECRET_KEY", "\"${prop("TAMAFARM_AES_KEY", "TamafarmUasPml2026SecureAesKey32")}\"")
     }

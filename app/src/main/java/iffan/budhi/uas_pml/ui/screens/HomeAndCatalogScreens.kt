@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import iffan.budhi.uas_pml.ui.theme.*
 import iffan.budhi.uas_pml.utils.formatRupiah
 import iffan.budhi.uas_pml.utils.resolveImageUrl
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeCatalogScreen(
     ui: MainUiState,
@@ -153,6 +155,11 @@ fun HomeCatalogScreen(
                 }
             }
         } else {
+            PullToRefreshBox(
+                isRefreshing = ui.isRefreshingCatalog,
+                onRefresh = { vm.loadCatalog(showRefreshing = true) },
+                modifier = Modifier.fillMaxSize()
+            ) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 contentPadding = PaddingValues(bottom = 16.dp),
@@ -366,6 +373,7 @@ fun HomeCatalogScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

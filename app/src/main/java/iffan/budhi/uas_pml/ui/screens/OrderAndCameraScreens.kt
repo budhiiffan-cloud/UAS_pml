@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,7 @@ enum class CameraMode {
     PROOF_CAPTURE
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrdersScreen(
     ui: MainUiState,
@@ -161,6 +163,11 @@ fun OrdersScreen(
                 }
             }
         } else {
+            PullToRefreshBox(
+                isRefreshing = ui.isRefreshingOrders,
+                onRefresh = { vm.loadOrders(ui.selectedOrderFilter, showRefreshing = true) },
+                modifier = Modifier.fillMaxSize()
+            ) {
             LazyColumn(
                 contentPadding = PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -207,6 +214,7 @@ fun OrdersScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

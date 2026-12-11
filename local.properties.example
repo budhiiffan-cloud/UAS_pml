@@ -1,0 +1,6 @@
+# Salin baris di bawah ke file local.properties (jangan hapus baris sdk.dir=... yang dibuat Android Studio)
+TAMAFARM_BASE_URL=http://10.0.2.2:8088/
+SUPABASE_URL=https://djachmaybwshyyuoawpm.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_H-V6lbmdosQt_ofWjg_MqQ_ZkVfUxl6
+SUPABASE_PROOF_BUCKET=bukti-pembayaran
+TAMAFARM_AES_KEY=TamafarmUasPml2026SecureAesKey32
