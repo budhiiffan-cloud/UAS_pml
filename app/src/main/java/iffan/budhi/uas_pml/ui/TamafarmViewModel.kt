@@ -633,6 +633,23 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun fetchProofUrl(code: String, paymentId: Int, onLoaded: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                val res = c.api.tamafarm().getProofUrl(code, paymentId)
+                val url = res.body()?.data?.url
+                if (res.isSuccessful && !url.isNullOrBlank()) {
+                    _ui.update { it.copy(activeProofUrl = url) }
+                    onLoaded(url)
+                } else {
+                    _ui.update { it.copy(error = "Bukti pembayaran belum dapat dibuka.") }
+                }
+            }.onFailure { err ->
+                _ui.update { it.copy(error = "Gagal membuka bukti: ${err.localizedMessage}") }
+            }
+        }
+    }
+
     fun uploadProofViaSupabase(code: String, orderId: Int, jenis: String, jpegBytes: ByteArray) {
         viewModelScope.launch {
             _ui.update { it.copy(isLoading = true, error = null) }

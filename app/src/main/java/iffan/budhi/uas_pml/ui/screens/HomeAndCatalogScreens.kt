@@ -33,15 +33,7 @@ import iffan.budhi.uas_pml.ui.MainUiState
 import iffan.budhi.uas_pml.ui.TamafarmViewModel
 import iffan.budhi.uas_pml.ui.theme.*
 import iffan.budhi.uas_pml.utils.formatRupiah
-
-private fun resolveProductImage(gambarUrl: String?, baseUrl: String): String? {
-    val raw = gambarUrl.orEmpty()
-    return when {
-        raw.startsWith("http") -> raw
-        raw.isNotBlank() -> "${baseUrl.trimEnd('/')}/${raw.trimStart('/')}"
-        else -> null
-    }
-}
+import iffan.budhi.uas_pml.utils.resolveImageUrl
 
 @Composable
 fun HomeCatalogScreen(
@@ -387,7 +379,7 @@ private fun ProductGridCard(
     onAdd: () -> Unit
 ) {
     val resolvedImg = remember(product.gambarUrl, baseUrl) {
-        resolveProductImage(product.gambarUrl, baseUrl)
+        resolveImageUrl(product.gambarUrl, baseUrl)
     }
 
     Card(
@@ -513,7 +505,7 @@ fun ProductDetailScreen(
     }
 
     val resolvedImg = remember(product.gambarUrl, ui.baseUrl) {
-        resolveProductImage(product.gambarUrl, ui.baseUrl)
+        resolveImageUrl(product.gambarUrl, ui.baseUrl)
     }
 
     Column(
@@ -751,6 +743,7 @@ private fun DetailSpecRow(label: String, value: String) {
 fun AuthScreen(
     ui: MainUiState,
     vm: TamafarmViewModel,
+    onBack: () -> Unit,
     onDone: () -> Unit
 ) {
     var isRegister by remember { mutableStateOf(false) }
@@ -767,9 +760,27 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(FoamBg)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.Center
     ) {
+        Surface(color = PureWhite, shadowElevation = 1.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = TankTeal)
+                }
+                Text("Akun Pelanggan", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TankTeal)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
         Text("Masuk ke Tamafarm", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
         Text("Belanja lobster segar & pantau pesanan langsung dari tambak", fontSize = 13.sp, color = SlateMuted)
         Spacer(Modifier.height(18.dp))
@@ -839,6 +850,7 @@ fun AuthScreen(
                 .height(50.dp)
         ) {
             Text(if (isRegister) "Daftar Sekarang" else "Masuk Sekarang", fontWeight = FontWeight.Bold)
+        }
         }
     }
 }

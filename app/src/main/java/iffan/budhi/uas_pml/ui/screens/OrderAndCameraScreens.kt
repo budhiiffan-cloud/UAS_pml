@@ -41,7 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -293,6 +295,7 @@ fun OrderDetailScreen(
     val order = ui.selectedOrderDetail
     val qrBitmap = remember(code) { generateQrBitmap(code, 300) }
     val context = LocalContext.current
+    var previewProofUrl by remember { mutableStateOf<String?>(null) }
 
     val galleryProofLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -481,7 +484,70 @@ fun OrderDetailScreen(
                 }
             }
 
-            // 7. Daftar Item Pesanan
+            // 7. Riwayat Pembayaran & Bukti Transfer
+            if (order.pembayaran.isNotEmpty()) {
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Riwayat Pembayaran", fontWeight = FontWeight.Bold, color = TankTeal)
+                        order.pembayaran.forEach { pay ->
+                            val statusColor = when (pay.statusBayar) {
+                                "dibayar" -> KelpGreen
+                                "ditolak" -> ShellRed
+                                else -> TankTeal
+                            }
+                            Surface(color = FoamBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "${pay.jenis.uppercase()} • ${pay.metode.replace('_', ' ')}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TankTeal
+                                        )
+                                        Surface(color = statusColor.copy(alpha = 0.14f), shape = RoundedCornerShape(6.dp)) {
+                                            Text(
+                                                pay.statusBayar.replaceFirstChar { it.uppercase() },
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = statusColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(formatRupiah(pay.jumlah), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = ShellRed)
+                                        if (pay.adaBukti) {
+                                            TextButton(
+                                                onClick = {
+                                                    vm.fetchProofUrl(order.kodePesanan, pay.idPembayaran) { url ->
+                                                        previewProofUrl = url
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("Lihat Bukti", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                    if (!pay.catatanVerifikasi.isNullOrBlank()) {
+                                        Text("Catatan Admin: ${pay.catatanVerifikasi}", fontSize = 11.sp, color = ShellRed)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 8. Daftar Item Pesanan
             Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Produk Dipesan", fontWeight = FontWeight.Bold, color = TankTeal)
@@ -496,6 +562,29 @@ fun OrderDetailScreen(
 
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    previewProofUrl?.let { proofUrl ->
+        AlertDialog(
+            onDismissRequest = { previewProofUrl = null },
+            containerColor = PureWhite,
+            title = { Text("Bukti Pembayaran", fontWeight = FontWeight.Bold, color = TankTeal) },
+            text = {
+                AsyncImage(
+                    model = proofUrl,
+                    contentDescription = "Bukti Transfer",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FoamBg)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { previewProofUrl = null }) { Text("Tutup") }
+            }
+        )
     }
 }
 

@@ -13,6 +13,16 @@ fun formatRupiah(amount: Number): String {
     return "Rp ${fmt.format(amount.toLong())}"
 }
 
+fun resolveImageUrl(rawUrl: String?, baseUrl: String): String? {
+    val raw = rawUrl?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    val resolved = when {
+        raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+        else -> "${baseUrl.trimEnd('/')}/${raw.trimStart('/')}"
+    }
+    return resolved.replace(" ", "%20")
+}
+
 fun formatOrderStatus(status: String): String = when (status) {
     "menunggu_persetujuan" -> "Menunggu Persetujuan"
     "disetujui" -> "Penawaran Dikirim"

@@ -28,6 +28,7 @@ import iffan.budhi.uas_pml.ui.MainUiState
 import iffan.budhi.uas_pml.ui.TamafarmViewModel
 import iffan.budhi.uas_pml.ui.theme.*
 import iffan.budhi.uas_pml.utils.formatRupiah
+import iffan.budhi.uas_pml.utils.resolveImageUrl
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -110,12 +111,7 @@ fun CartScreen(
                 items(ui.cartItems, key = { it.idProduk }) { item ->
                     val checked = item.idProduk !in ui.unselectedCartIds
                     val thumbUrl = remember(item.gambarUrl, ui.baseUrl) {
-                        val raw = item.gambarUrl.orEmpty()
-                        when {
-                            raw.startsWith("http") -> raw
-                            raw.isNotBlank() -> "${ui.baseUrl.trimEnd('/')}/${raw.trimStart('/')}"
-                            else -> null
-                        }
+                        resolveImageUrl(item.gambarUrl, ui.baseUrl)
                     }
 
                     Card(
@@ -434,12 +430,7 @@ fun CheckoutScreen(
                     Text("Produk Dipesan (${selectedItems.size})", fontWeight = FontWeight.Bold, color = TankTeal, fontSize = 14.sp)
                     selectedItems.forEach { item ->
                         val thumb = remember(item.gambarUrl, ui.baseUrl) {
-                            val raw = item.gambarUrl.orEmpty()
-                            when {
-                                raw.startsWith("http") -> raw
-                                raw.isNotBlank() -> "${ui.baseUrl.trimEnd('/')}/${raw.trimStart('/')}"
-                                else -> null
-                            }
+                            resolveImageUrl(item.gambarUrl, ui.baseUrl)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -497,10 +488,6 @@ fun CheckoutScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Subtotal Produk", fontSize = 13.sp, color = SlateMuted)
                         Text(formatRupiah(subtotal), fontSize = 13.sp, color = TankTeal)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Estimasi Ongkir", fontSize = 13.sp, color = SlateMuted)
-                        Text(if (ongkir > 0) formatRupiah(ongkir) else "Ditentukan di Penawaran", fontSize = 12.sp, color = KelpGreen)
                     }
                     HorizontalDivider(color = MistBorder)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

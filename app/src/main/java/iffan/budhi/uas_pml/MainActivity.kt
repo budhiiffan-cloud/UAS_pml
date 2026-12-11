@@ -181,7 +181,7 @@ private fun TamafarmRoot(
                 }
 
                 composable("auth") {
-                    AuthScreen(ui = ui, vm = vm, onDone = { nav.popBackStack() })
+                    AuthScreen(ui = ui, vm = vm, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() })
                 }
 
                 composable("cart") {
