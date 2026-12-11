@@ -5,15 +5,19 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -22,6 +26,9 @@ import iffan.budhi.uas_pml.ui.MainUiState
 import iffan.budhi.uas_pml.ui.TamafarmViewModel
 import iffan.budhi.uas_pml.ui.theme.*
 import iffan.budhi.uas_pml.utils.formatRupiah
+import kotlinx.coroutines.delay
+
+private const val AI_PREFIX = "[Asisten AI] "
 
 @Composable
 fun ConsultScreen(
@@ -29,11 +36,26 @@ fun ConsultScreen(
     vm: TamafarmViewModel,
     onOpenCameraScan: () -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: Gemini AI, 1: Chat Admin
     var inputText by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val isAdminMode = ui.consultMode == "admin"
 
-    LaunchedEffect(selectedTab, ui.isLoggedIn) {
-        if (selectedTab == 1) vm.loadAdminConsultation()
+    LaunchedEffect(ui.isLoggedIn) {
+        vm.ensureConsultSession()
+    }
+
+    // Auto-polling riwayat chat setiap 2.5 detik agar balasan Admin Web langsung tampil di HP
+    LaunchedEffect(ui.consultCustomerId) {
+        while (true) {
+            delay(2500)
+            vm.refreshConsultMessages()
+        }
+    }
+
+    LaunchedEffect(ui.consultMessages.size, ui.isAiTyping) {
+        if (ui.consultMessages.isNotEmpty()) {
+            listState.animateScrollToItem(ui.consultMessages.size - 1)
+        }
     }
 
     Column(
@@ -41,148 +63,227 @@ fun ConsultScreen(
             .fillMaxSize()
             .background(FoamBg)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Konsultasi Tamafarm", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
-            Spacer(Modifier.height(10.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2)
-                ) { Text("Asisten Gemini AI", fontSize = 12.sp) }
-                SegmentedButton(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2)
-                ) { Text("Chat Admin", fontSize = 12.sp) }
-            }
-        }
-
-        if (selectedTab == 0) {
-            ui.lastScanResult?.let { scan ->
-                Surface(
-                    color = MistBorder,
-                    shape = RoundedCornerShape(12.dp),
+        // Header Status Dinamis Profesional
+        Surface(color = PureWhite, shadowElevation = 2.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (isAdminMode) ShellRed else TankTeal),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Icon(
+                        imageVector = if (isAdminMode) Icons.Default.SupportAgent else Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = PureWhite,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isAdminMode) "Admin Tamafarm" else "Asisten Tamafarm AI",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TankTeal
+                    )
+                    Text(
+                        text = if (isAdminMode) "Terhubung ke Admin • Sinkron dengan Web"
+                        else "Online • Cek stok real-time & konsultasi",
+                        fontSize = 11.sp,
+                        color = KelpGreen
+                    )
+                }
+                if (isAdminMode) {
+                    OutlinedButton(
+                        onClick = { vm.sendConsultMessage("chat ai") },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
                     ) {
-                        Icon(Icons.Default.Verified, contentDescription = null, tint = KelpGreen, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Text("Kembali ke AI", fontSize = 11.sp, color = TankTeal)
+                    }
+                } else {
+                    Surface(color = MistBorder, shape = RoundedCornerShape(999.dp)) {
                         Text(
-                            "Hasil Scan TFLite: ${scan.label} (${(scan.confidence * 100).toInt()}%)",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TankTeal
+                            text = "AI Aktif",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TankTeal,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
             }
+        }
 
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+        ui.lastScanResult?.let { scan ->
+            Surface(
+                color = MistBorder,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                items(ui.aiMessages, key = { it.id }) { msg ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
-                    ) {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (msg.isUser) TankTeal else PureWhite
-                            ),
-                            modifier = Modifier.widthIn(max = 290.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                if (!msg.isUser && msg.sourceLabel != null) {
-                                    Text(
-                                        msg.sourceLabel,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = KelpGreen
-                                    )
-                                    Spacer(Modifier.height(3.dp))
-                                }
-                                if (msg.scanBadge != null) {
-                                    Surface(color = KelpGreen, shape = RoundedCornerShape(8.dp)) {
-                                        Text(
-                                            msg.scanBadge,
-                                            color = PureWhite,
-                                            fontSize = 10.sp,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    Spacer(Modifier.height(4.dp))
-                                }
-                                Text(
-                                    text = msg.text,
-                                    fontSize = 13.sp,
-                                    color = if (msg.isUser) PureWhite else TankTeal
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Quick Suggestion Chips
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val prompts = listOf(
-                    "Cara kirim lobster hidup?",
-                    "Syarat paket kemitraan",
-                    "Suhu air ideal lobster?"
-                )
-                items(prompts) { suggestion ->
-                    AssistChip(
-                        onClick = { vm.askGeminiAi(suggestion) },
-                        label = { Text(suggestion, fontSize = 11.sp) }
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Verified, contentDescription = null, tint = KelpGreen, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Hasil Scan TFLite: ${scan.label} (${(scan.confidence * 100).toInt()}%)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TankTeal
                     )
                 }
             }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(ui.adminMessages, key = { it.idKonsultasi }) { m ->
-                    val isBuyer = m.pengirim == "pelanggan"
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (isBuyer) Arrangement.End else Arrangement.Start
+        }
+
+        // 1 Ruang Chat Tunggal (Menampilkan Pesan Pelanggan, Asisten AI, dan Admin Tamafarm)
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            if (ui.consultMessages.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = PureWhite),
+                        modifier = Modifier.widthIn(max = 310.dp)
                     ) {
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = if (isBuyer) TankTeal else PureWhite),
-                            modifier = Modifier.widthIn(max = 280.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Surface(color = KelpGreen, shape = RoundedCornerShape(8.dp)) {
                                 Text(
-                                    if (isBuyer) "Anda" else "Admin Tamafarm",
+                                    text = "Asisten AI",
+                                    color = PureWhite,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isBuyer) MistBorder else KelpGreen
-                                )
-                                Text(
-                                    m.isiPesan,
-                                    fontSize = 13.sp,
-                                    color = if (isBuyer) PureWhite else TankTeal
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
+                            Text(
+                                text = "Halo! Saya Asisten Tamafarm AI. Tanyakan stok produk lobster yang tersedia, harga, MOQ, pengiriman, atau paket kemitraan. Jika ingin berbicara langsung dengan admin kami, ketik \"chat admin\".",
+                                fontSize = 13.sp,
+                                color = TankTeal
+                            )
                         }
                     }
                 }
+            }
+
+            items(ui.consultMessages, key = { "${it.idKonsultasi}_${it.isiPesan.hashCode()}" }) { msg ->
+                val isBuyer = msg.pengirim == "pelanggan"
+                val isAi = msg.isAi || msg.isiPesan.startsWith(AI_PREFIX)
+                val cleanText = if (msg.isiPesan.startsWith(AI_PREFIX)) {
+                    msg.isiPesan.removePrefix(AI_PREFIX)
+                } else {
+                    msg.isiPesan
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (isBuyer) Arrangement.End else Arrangement.Start
+                ) {
+                    Card(
+                        shape = RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = if (isBuyer) 16.dp else 4.dp,
+                            bottomEnd = if (isBuyer) 4.dp else 16.dp
+                        ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isBuyer) TankTeal else PureWhite
+                        ),
+                        modifier = Modifier.widthIn(max = 300.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (!isBuyer) {
+                                Surface(
+                                    color = if (isAi) KelpGreen else ShellRed,
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (isAi) "Asisten AI" else "Admin Tamafarm",
+                                        color = PureWhite,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (!msg.namaProduk.isNullOrBlank()) {
+                                Text(
+                                    text = "Produk: ${msg.namaProduk}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isBuyer) MistBorder else KelpGreen
+                                )
+                            }
+                            Text(
+                                text = cleanText,
+                                fontSize = 13.sp,
+                                color = if (isBuyer) PureWhite else TankTeal
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (ui.isAiTyping) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = PureWhite)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = KelpGreen)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Asisten AI sedang memeriksa stok & mengetik...",
+                                fontSize = 12.sp,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Quick Action Chips
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val prompts = listOf(
+                "Stok yang ready apa saja?",
+                "Syarat paket kemitraan",
+                "Cara kirim lobster hidup?",
+                "chat admin"
+            )
+            items(prompts) { suggestion ->
+                AssistChip(
+                    onClick = { vm.sendConsultMessage(suggestion) },
+                    label = {
+                        Text(
+                            suggestion,
+                            fontSize = 11.sp,
+                            fontWeight = if (suggestion == "chat admin") FontWeight.Bold else FontWeight.Normal,
+                            color = if (suggestion == "chat admin") ShellRed else TankTeal
+                        )
+                    }
+                )
             }
         }
 
@@ -200,19 +301,24 @@ fun ConsultScreen(
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("Tanya seputar lobster atau budidaya...", fontSize = 12.sp) },
+                    placeholder = {
+                        Text(
+                            if (isAdminMode) "Tulis pesan ke Admin (atau ketik 'chat ai')..."
+                            else "Tanya stok/budidaya, atau ketik 'chat admin'...",
+                            fontSize = 12.sp
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
                 IconButton(
                     onClick = {
-                        if (selectedTab == 0) vm.askGeminiAi(inputText)
-                        else vm.sendAdminConsultation(inputText)
+                        vm.sendConsultMessage(inputText)
                         inputText = ""
                     }
                 ) {
-                    Icon(Icons.Default.Send, contentDescription = "Kirim", tint = ShellRed)
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Kirim", tint = ShellRed)
                 }
             }
         }

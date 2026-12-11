@@ -254,7 +254,8 @@ data class ConsultMessageDto(
     val pengirim: String = "pelanggan",
     @SerializedName("isi_pesan") val isiPesan: String = "",
     @SerializedName("nama_produk") val namaProduk: String? = null,
-    @SerializedName("waktu_kirim") val waktuKirim: String? = null
+    @SerializedName("waktu_kirim") val waktuKirim: String? = null,
+    @SerializedName("is_ai") val isAi: Boolean = false
 )
 
 data class ConsultMessagesResponse(
@@ -264,7 +265,9 @@ data class ConsultMessagesResponse(
 data class AiConsultDataDto(
     val reply: String = "",
     val source: String = "",
-    val model: String = ""
+    val model: String = "",
+    val mode: String = "ai",
+    @SerializedName("id_pelanggan") val idPelanggan: Int? = null
 )
 
 data class AiConsultResponse(

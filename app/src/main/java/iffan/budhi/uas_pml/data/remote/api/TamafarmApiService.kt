@@ -82,16 +82,23 @@ interface TamafarmApiService {
     suspend fun startConsultation(): Response<ConsultStartResponse>
 
     @GET("api/konsultasi/{id}")
-    suspend fun getConsultationMessages(@Path("id") idPelanggan: Int): Response<ConsultMessagesResponse>
+    suspend fun getConsultationMessages(
+        @Path("id") idPelanggan: Int,
+        @Header("X-Chat-Token") chatToken: String? = null
+    ): Response<ConsultMessagesResponse>
 
     @POST("api/konsultasi/{id}")
     suspend fun sendConsultationMessage(
         @Path("id") idPelanggan: Int,
-        @Body body: Map<String, @JvmSuppressWildcards Any>
+        @Body body: Map<String, @JvmSuppressWildcards Any>,
+        @Header("X-Chat-Token") chatToken: String? = null
     ): Response<SimpleMessageResponse>
 
     @POST("api/konsultasi/ai")
-    suspend fun askGeminiAi(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<AiConsultResponse>
+    suspend fun askGeminiAi(
+        @Body body: Map<String, @JvmSuppressWildcards Any>,
+        @Header("X-Chat-Token") chatToken: String? = null
+    ): Response<AiConsultResponse>
 
     @POST("api/pembeli/firebase/session")
     suspend fun getFirebaseSession(): Response<FirebaseSessionResponse>

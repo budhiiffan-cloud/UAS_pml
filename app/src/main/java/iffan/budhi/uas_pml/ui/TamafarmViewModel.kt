@@ -76,14 +76,10 @@ data class MainUiState(
     val lastBenchmarkSummary: String? = null,
 
     val consultCustomerId: Int? = null,
-    val adminMessages: List<ConsultMessageDto> = emptyList(),
-    val aiMessages: List<AiChatBubble> = listOf(
-        AiChatBubble(
-            isUser = false,
-            text = "Halo! Saya Asisten Tamafarm AI. Tanyakan seputar cara menjaga kesegaran lobster hidup, ukuran/MOQ restoran, atau paket kemitraan budidaya.",
-            sourceLabel = "Gemini AI"
-        )
-    ),
+    val consultChatToken: String? = null,
+    val consultMode: String = "ai", // "ai" | "admin"
+    val isAiTyping: Boolean = false,
+    val consultMessages: List<ConsultMessageDto> = emptyList(),
     val lastScanResult: LobsterClassificationResult? = null,
     val lastScanBitmap: Bitmap? = null,
 
@@ -646,61 +642,26 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // --- CONSULTATION (GEMINI AI & ADMIN) ---
+    // --- CONSULTATION (1 RUANG CHAT: GEMINI AI + ADMIN) ---
 
-    fun askGeminiAi(prompt: String, productId: Int? = null) {
-        val clean = prompt.trim()
-        if (clean.isEmpty()) return
-        val scanBadge = _ui.value.lastScanResult?.let { "${it.label} (${(it.confidence * 100).toInt()}%)" }
-        _ui.update {
-            it.copy(
-                aiMessages = it.aiMessages + AiChatBubble(isUser = true, text = clean, scanBadge = scanBadge),
-                isLoading = true
-            )
-        }
+    fun ensureConsultSession() {
         viewModelScope.launch {
             runCatching {
-                val body = mutableMapOf<String, Any>("prompt" to clean)
-                if (scanBadge != null) body["scan_result"] = scanBadge
-                if (productId != null) body["id_produk"] = productId
-                val res = c.api.tamafarm().askGeminiAi(body)
-                val data = res.body()?.data
-                val replyText = data?.reply ?: "Maaf, asisten belum bisa merespons saat ini."
-                val src = if (data?.source == "gemini") "Gemini AI" else "Tamafarm Assistant"
-                _ui.update {
-                    it.copy(
-                        isLoading = false,
-                        aiMessages = it.aiMessages + AiChatBubble(isUser = false, text = replyText, sourceLabel = src)
-                    )
-                }
-            }.onFailure { err ->
-                _ui.update {
-                    it.copy(
-                        isLoading = false,
-                        aiMessages = it.aiMessages + AiChatBubble(
-                            isUser = false,
-                            text = "Gagal terhubung ke server AI: ${err.localizedMessage}",
-                            sourceLabel = "Offline"
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    fun loadAdminConsultation() {
-        viewModelScope.launch {
-            runCatching {
-                val id = _ui.value.consultCustomerId ?: run {
+                var cid = _ui.value.consultCustomerId
+                var token = _ui.value.consultChatToken
+                if (cid == null) {
                     val startRes = c.api.tamafarm().startConsultation()
-                    startRes.body()?.data?.idPelanggan
+                    val data = startRes.body()?.data
+                    cid = data?.idPelanggan
+                    token = data?.tokenKonsultasi
                 }
-                if (id != null) {
-                    val msgRes = c.api.tamafarm().getConsultationMessages(id)
+                if (cid != null) {
+                    val msgRes = c.api.tamafarm().getConsultationMessages(cid, token)
                     _ui.update {
                         it.copy(
-                            consultCustomerId = id,
-                            adminMessages = msgRes.body()?.data ?: emptyList()
+                            consultCustomerId = cid,
+                            consultChatToken = token,
+                            consultMessages = msgRes.body()?.data ?: it.consultMessages
                         )
                     }
                 }
@@ -708,18 +669,95 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun sendAdminConsultation(text: String) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return
+    fun refreshConsultMessages() {
+        val cid = _ui.value.consultCustomerId ?: return
+        val token = _ui.value.consultChatToken
         viewModelScope.launch {
-            val id = _ui.value.consultCustomerId ?: run {
-                c.api.tamafarm().startConsultation().body()?.data?.idPelanggan
-            } ?: return@launch
             runCatching {
-                c.api.tamafarm().sendConsultationMessage(id, mapOf("isi_pesan" to clean, "pengirim" to "pelanggan"))
-                loadAdminConsultation()
+                val msgRes = c.api.tamafarm().getConsultationMessages(cid, token)
+                val list = msgRes.body()?.data ?: return@runCatching
+                _ui.update { it.copy(consultMessages = list) }
+            }
+        }
+    }
+
+    fun sendConsultMessage(prompt: String, productId: Int? = null) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return
+
+        val lower = clean.lowercase()
+        val wantsAdmin = lower.contains("chat admin") || lower.contains("hubungi admin")
+        val wantsAi = lower == "chat ai" || lower.contains("kembali ke ai")
+        val currentMode = _ui.value.consultMode
+        val useAiEndpoint = wantsAdmin || wantsAi || currentMode == "ai"
+
+        val tempUserMsg = ConsultMessageDto(
+            idKonsultasi = -(System.currentTimeMillis().toInt()),
+            pengirim = "pelanggan",
+            isiPesan = clean
+        )
+        _ui.update {
+            it.copy(
+                consultMessages = it.consultMessages + tempUserMsg,
+                isAiTyping = useAiEndpoint
+            )
+        }
+
+        viewModelScope.launch {
+            runCatching {
+                var cid = _ui.value.consultCustomerId
+                var token = _ui.value.consultChatToken
+                if (cid == null) {
+                    val startRes = c.api.tamafarm().startConsultation()
+                    cid = startRes.body()?.data?.idPelanggan
+                    token = startRes.body()?.data?.tokenKonsultasi
+                    _ui.update { it.copy(consultCustomerId = cid, consultChatToken = token) }
+                }
+
+                if (useAiEndpoint) {
+                    val scanBadge = _ui.value.lastScanResult?.let { "${it.label} (${(it.confidence * 100).toInt()}%)" }
+                    val body = mutableMapOf<String, Any>("prompt" to clean)
+                    if (cid != null) body["id_pelanggan"] = cid
+                    if (scanBadge != null) body["scan_result"] = scanBadge
+                    if (productId != null) body["id_produk"] = productId
+
+                    val res = c.api.tamafarm().askGeminiAi(body, token)
+                    val data = res.body()?.data
+                    val nextMode = data?.mode?.takeIf { it == "admin" || it == "ai" } ?: currentMode
+                    _ui.update { it.copy(consultMode = nextMode, isAiTyping = false) }
+
+                    if (cid != null) {
+                        val msgRes = c.api.tamafarm().getConsultationMessages(cid, token)
+                        msgRes.body()?.data?.let { list ->
+                            _ui.update { it.copy(consultMessages = list) }
+                        }
+                    } else if (data != null) {
+                        val aiBubble = ConsultMessageDto(
+                            idKonsultasi = -(System.currentTimeMillis().toInt() + 1),
+                            pengirim = "admin",
+                            isiPesan = "[Asisten AI] ${data.reply}",
+                            isAi = true
+                        )
+                        _ui.update { it.copy(consultMessages = it.consultMessages + aiBubble) }
+                    }
+                } else if (cid != null) {
+                    c.api.tamafarm().sendConsultationMessage(
+                        cid,
+                        mapOf("isi_pesan" to clean, "pengirim" to "pelanggan"),
+                        token
+                    )
+                    val msgRes = c.api.tamafarm().getConsultationMessages(cid, token)
+                    msgRes.body()?.data?.let { list ->
+                        _ui.update { it.copy(consultMessages = list) }
+                    }
+                }
             }.onFailure { err ->
-                _ui.update { it.copy(error = "Gagal kirim pesan admin: ${err.localizedMessage}") }
+                _ui.update {
+                    it.copy(
+                        isAiTyping = false,
+                        error = "Gagal mengirim pesan: ${err.localizedMessage}"
+                    )
+                }
             }
         }
     }
