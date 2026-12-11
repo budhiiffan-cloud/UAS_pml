@@ -26,24 +26,29 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -74,34 +79,65 @@ fun OrdersScreen(
     onOpenAuth: () -> Unit
 ) {
     LaunchedEffect(ui.isLoggedIn) {
-        if (ui.isLoggedIn) vm.loadOrders()
+        if (ui.isLoggedIn) vm.loadOrders(ui.selectedOrderFilter)
     }
+
+    val orderTabs = listOf<Pair<String?, String>>(
+        null to "Semua",
+        "aktif" to "Aktif",
+        "selesai" to "Selesai",
+        "dibatalkan" to "Dibatalkan"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(FoamBg)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Surface(color = PureWhite, shadowElevation = 1.dp) {
             Column {
-                Text("Pesanan Saya", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
-                Text(
-                    text = if (ui.firestoreSnapshots.isNotEmpty()) "Firestore Real-time aktif (${ui.firestoreSnapshots.size})"
-                    else "Pantau penawaran, bayar & lacak pengiriman",
-                    fontSize = 11.sp,
-                    color = KelpGreen
-                )
-            }
-            FilledTonalButton(onClick = onOpenQrScanner) {
-                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Scan QR", fontSize = 12.sp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("Pesanan Saya", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
+                        Text(
+                            text = if (ui.firestoreSnapshots.isNotEmpty()) "Status Real-time Aktif"
+                            else "Pantau penawaran, bayar & lacak kiriman",
+                            fontSize = 11.sp,
+                            color = KelpGreen
+                        )
+                    }
+                    FilledTonalButton(onClick = onOpenQrScanner) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Scan QR", fontSize = 12.sp)
+                    }
+                }
+
+                // Tab Filter Status Marketplace
+                if (ui.isLoggedIn) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(orderTabs) { (key, label) ->
+                            FilterChip(
+                                selected = ui.selectedOrderFilter == key,
+                                onClick = { vm.selectOrderFilter(key) },
+                                label = { Text(label, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = TankTeal,
+                                    selectedLabelColor = PureWhite
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -116,15 +152,15 @@ fun OrdersScreen(
             }
         } else if (ui.orders.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Belum ada pesanan.", color = SlateMuted)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { vm.loadOrders() }) { Text("Muat Ulang") }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Receipt, contentDescription = null, tint = MistBorder, modifier = Modifier.size(56.dp))
+                    Text("Belum ada pesanan pada kategori ini.", color = SlateMuted)
+                    OutlinedButton(onClick = { vm.loadOrders(ui.selectedOrderFilter) }) { Text("Muat Ulang") }
                 }
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -132,7 +168,7 @@ fun OrdersScreen(
                     val liveStatus = ui.firestoreSnapshots[ord.kodePesanan]?.statusPesanan
                         ?.takeIf { it.isNotBlank() } ?: ord.statusPesanan
                     Card(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = PureWhite),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -145,7 +181,7 @@ fun OrdersScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(ord.kodePesanan, fontWeight = FontWeight.ExtraBold, color = TankTeal)
-                                Surface(color = MistBorder, shape = RoundedCornerShape(10.dp)) {
+                                Surface(color = MistBorder, shape = RoundedCornerShape(8.dp)) {
                                     Text(
                                         text = formatOrderStatus(liveStatus),
                                         fontSize = 11.sp,
@@ -155,15 +191,85 @@ fun OrdersScreen(
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
+                            HorizontalDivider(color = FoamBg)
+                            Spacer(Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(ord.tanggal.take(10), fontSize = 12.sp, color = SlateMuted)
-                                Text(formatRupiah(ord.total), fontWeight = FontWeight.Bold, color = ShellRed)
+                                Text("Tanggal: ${ord.tanggal.take(10)}", fontSize = 12.sp, color = SlateMuted)
+                                Text(formatRupiah(ord.total), fontWeight = FontWeight.ExtraBold, color = ShellRed)
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderStatusStepper(status: String) {
+    val isCancelled = status == "ditolak" || status == "dibatalkan"
+    if (isCancelled) {
+        Surface(color = ShellRed.copy(alpha = 0.12f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Cancel, contentDescription = null, tint = ShellRed)
+                Spacer(Modifier.width(8.dp))
+                Text("Pesanan ${formatOrderStatus(status)}", color = ShellRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+        return
+    }
+
+    val currentStep = when (status) {
+        "menunggu_persetujuan" -> 0
+        "disetujui", "menunggu_dp" -> 1
+        "dp_dibayar", "diproses" -> 2
+        "dikirim", "diterima", "menunggu_pelunasan" -> 3
+        "lunas" -> 4
+        else -> 0
+    }
+    val labels = listOf("Diajukan", "Penawaran", "Bayar", "Dikirim", "Selesai")
+
+    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text("Progress Pesanan", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TankTeal)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                labels.forEachIndexed { index, label ->
+                    val done = index <= currentStep
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (done) KelpGreen else MistBorder),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (done) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(14.dp))
+                            } else {
+                                Text("${index + 1}", fontSize = 10.sp, color = SlateMuted, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = label,
+                            fontSize = 10.sp,
+                            fontWeight = if (done) FontWeight.Bold else FontWeight.Normal,
+                            color = if (done) TankTeal else SlateMuted,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -205,16 +311,18 @@ fun OrderDetailScreen(
             .fillMaxSize()
             .background(FoamBg)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = TankTeal)
+        Surface(color = PureWhite, shadowElevation = 1.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = TankTeal)
+                }
+                Text("Detail Pesanan $code", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TankTeal)
             }
-            Text("Detail Pesanan $code", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TankTeal)
         }
 
         if (order == null) {
@@ -228,15 +336,17 @@ fun OrderDetailScreen(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Status & Firestore Live Card + QR Code
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+            // 1. Visual Stepper / Timeline Status
+            OrderStatusStepper(order.statusPesanan)
+
+            // 2. Ringkasan Status & QR Code
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Status Pesanan", fontSize = 12.sp, color = SlateMuted)
-                        Text(formatOrderStatus(order.statusPesanan), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
+                        Text(formatOrderStatus(order.statusPesanan), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
                         Text("Penawaran: ${order.statusPenawaran ?: "menunggu"}", fontSize = 12.sp, color = KelpGreen)
                         Text("Total: ${formatRupiah(order.total)}", fontWeight = FontWeight.Bold, color = ShellRed)
                         Text("Terbayar: ${formatRupiah(order.totalDibayar)}", fontSize = 12.sp, color = SlateMuted)
@@ -245,15 +355,15 @@ fun OrderDetailScreen(
                         Image(
                             bitmap = qrBitmap.asImageBitmap(),
                             contentDescription = "QR Pesanan",
-                            modifier = Modifier.size(86.dp)
+                            modifier = Modifier.size(84.dp)
                         )
                     }
                 }
             }
 
-            // Penawaran Decision
+            // 3. Penawaran Decision
             if (order.statusPenawaran == "menunggu" && order.statusPesanan == "disetujui") {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SandTint)) {
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = SandTint)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Penawaran Harga dari Admin", fontWeight = FontWeight.Bold, color = TankTeal)
                         if (!order.catatanPenawaran.isNullOrBlank()) {
@@ -274,10 +384,10 @@ fun OrderDetailScreen(
                 }
             }
 
-            // Pembayaran Midtrans (WebView) & Transfer Manual (CameraX + Supabase Storage)
+            // 4. Pembayaran Midtrans (WebView) & Transfer Manual (CameraX + Supabase Storage)
             if (order.statusPenawaran == "diterima" && order.statusPesanan != "lunas" && order.statusPesanan != "ditolak") {
                 val jenis = if (order.bolehDp && order.totalDibayar <= 0.0) "dp" else "pelunasan"
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Pembayaran (${jenis.uppercase()})", fontWeight = FontWeight.Bold, color = TankTeal)
 
@@ -293,13 +403,13 @@ fun OrderDetailScreen(
                             ) {
                                 Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Bayar via Midtrans (WebView)")
+                                Text("Bayar Online (Midtrans)")
                             }
                             OutlinedButton(
                                 onClick = { vm.refreshMidtransStatus(order.kodePesanan) },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Cek Status Pembayaran Midtrans")
+                                Text("Cek Status Pembayaran")
                             }
                         }
 
@@ -321,27 +431,27 @@ fun OrderDetailScreen(
                             ) {
                                 Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Foto Bukti (Supabase)", fontSize = 12.sp)
+                                Text("Foto Bukti", fontSize = 12.sp)
                             }
                             OutlinedButton(
                                 onClick = { galleryProofLauncher.launch("image/*") },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Pilih Galeri", fontSize = 12.sp)
+                                Text("Dari Galeri", fontSize = 12.sp)
                             }
                         }
                     }
                 }
             }
 
-            // OpenStreetMaps Rute Pengiriman
+            // 5. OpenStreetMaps Rute Pengiriman
             val destLat = order.dataPengiriman?.latitude
             val destLon = order.dataPengiriman?.longitude
             if (destLat != null && destLon != null) {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Peta Rute Pengiriman (OpenStreetMaps)", fontWeight = FontWeight.Bold, color = TankTeal)
-                        Box(modifier = Modifier.fillMaxWidth().height(190.dp)) {
+                        Text("Peta Rute Pengiriman", fontWeight = FontWeight.Bold, color = TankTeal)
+                        Box(modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(12.dp))) {
                             OsmInteractiveMap(
                                 origin = ui.osmRoute.origin,
                                 destination = GeoPoint(destLat, destLon),
@@ -360,25 +470,25 @@ fun OrderDetailScreen(
                 }
             }
 
-            // Konfirmasi Diterima
+            // 6. Konfirmasi Diterima
             if (order.pengiriman?.statusPengiriman == "dikirim") {
                 Button(
                     onClick = { vm.confirmOrderReceived(order.kodePesanan) },
                     colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
-                    Text("Konfirmasi Pesanan Diterima", fontWeight = FontWeight.Bold)
+                    Text("Pesanan Sudah Diterima", fontWeight = FontWeight.Bold)
                 }
             }
 
-            // Item Pesanan
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+            // 7. Daftar Item Pesanan
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Daftar Item", fontWeight = FontWeight.Bold, color = TankTeal)
-                    order.items.forEach { it ->
+                    Text("Produk Dipesan", fontWeight = FontWeight.Bold, color = TankTeal)
+                    order.items.forEach { item ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${it.jumlah} ${it.satuan} ${it.namaProduk}", fontSize = 13.sp, color = TankTeal)
-                            Text(formatRupiah(it.subtotal), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${item.jumlah} ${item.satuan} ${item.namaProduk}", fontSize = 13.sp, color = TankTeal)
+                            Text(formatRupiah(item.subtotal), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -433,12 +543,12 @@ fun CameraXScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = PureWhite)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = PureWhite)
             }
             val title = when (mode) {
-                CameraMode.TFLITE_SCAN -> "Cek Kondisi Lobster (CameraX + TFLite)"
-                CameraMode.QR_ORDER -> "Scan QR Pesanan (CameraX)"
-                CameraMode.PROOF_CAPTURE -> "Foto Bukti Transfer (Supabase)"
+                CameraMode.TFLITE_SCAN -> "Cek Kondisi Lobster AI"
+                CameraMode.QR_ORDER -> "Scan QR Pesanan"
+                CameraMode.PROOF_CAPTURE -> "Foto Bukti Pembayaran"
             }
             Text(title, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
@@ -508,7 +618,6 @@ fun CameraXScreen(
             }
         }
 
-        // Bottom Controls
         Surface(color = FoamBg, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (mode == CameraMode.TFLITE_SCAN) {
@@ -520,7 +629,7 @@ fun CameraXScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column {
-                                    Text("Hasil TFLite: ${res.label}", fontWeight = FontWeight.Bold, color = TankTeal)
+                                    Text("Hasil Scan: ${res.label}", fontWeight = FontWeight.Bold, color = TankTeal)
                                     Text("Keyakinan: ${(res.confidence * 100).toInt()}%", fontSize = 12.sp, color = KelpGreen)
                                 }
                                 Button(
@@ -584,7 +693,7 @@ fun CameraXScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {
-                        Text("Ambil Foto & Upload ke Supabase", fontWeight = FontWeight.Bold)
+                        Text("Ambil Foto & Kirim Bukti", fontWeight = FontWeight.Bold)
                     }
                 }
             }

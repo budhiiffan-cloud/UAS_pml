@@ -59,7 +59,9 @@ data class MainUiState(
     val searchQuery: String = "",
 
     val cartItems: List<LocalCartItem> = emptyList(),
+    val unselectedCartIds: Set<Int> = emptySet(),
     val orders: List<OrderSummaryDto> = emptyList(),
+    val selectedOrderFilter: String? = null,
     val firestoreSnapshots: Map<String, FirestoreOrderSnapshot> = emptyMap(),
     val selectedOrderDetail: OrderDetailDto? = null,
     val activeProofUrl: String? = null,
@@ -289,7 +291,12 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
         _ui.update { it.copy(cartItems = items) }
     }
 
-    fun addToCart(product: ProdukDto, qty: Double = 1.0) {
+    fun addToCart(
+        product: ProdukDto,
+        qty: Double = 1.0,
+        silent: Boolean = false,
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             val existing = _ui.value.cartItems.find { it.idProduk == product.idProduk }
             val nextQty = (existing?.jumlah ?: 0.0) + qty
@@ -306,7 +313,29 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
                 )
             )
             refreshLocalCart()
-            _ui.update { it.copy(message = "${product.namaProduk} ditambahkan ke keranjang") }
+            _ui.update {
+                it.copy(
+                    unselectedCartIds = it.unselectedCartIds - product.idProduk,
+                    message = if (silent) null else "${product.namaProduk} ditambahkan ke keranjang"
+                )
+            }
+            onDone()
+        }
+    }
+
+    fun toggleCartSelection(idProduk: Int) {
+        _ui.update { state ->
+            val next = state.unselectedCartIds.toMutableSet()
+            if (idProduk in next) next.remove(idProduk) else next.add(idProduk)
+            state.copy(unselectedCartIds = next)
+        }
+    }
+
+    fun selectAllCart(selectAll: Boolean) {
+        _ui.update { state ->
+            state.copy(
+                unselectedCartIds = if (selectAll) emptySet() else state.cartItems.map { it.idProduk }.toSet()
+            )
         }
     }
 
@@ -433,9 +462,9 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
         catatan: String,
         onCreated: (String) -> Unit
     ) {
-        val items = _ui.value.cartItems
+        val items = _ui.value.cartItems.filter { it.idProduk !in _ui.value.unselectedCartIds }
         if (items.isEmpty()) {
-            _ui.update { it.copy(error = "Keranjang masih kosong.") }
+            _ui.update { it.copy(error = "Pilih minimal satu produk di keranjang.") }
             return
         }
         viewModelScope.launch {
@@ -477,10 +506,12 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
                             durationMs = 0L
                         )
                     }
-                    c.db.clearCart()
+                    items.forEach { item ->
+                        c.db.deleteCartItem(item.idProduk)
+                    }
                     refreshLocalCart()
                     refreshLocalTransactions()
-                    loadOrders()
+                    loadOrders(_ui.value.selectedOrderFilter)
                     _ui.update { it.copy(isLoading = false, message = "Pesanan $code berhasil diajukan!") }
                     onCreated(code)
                 } else {
@@ -499,7 +530,12 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
 
     // --- ORDERS, FIRESTORE REAL-TIME & PAYMENTS ---
 
-    fun loadOrders(kategori: String? = null) {
+    fun selectOrderFilter(kategori: String?) {
+        _ui.update { it.copy(selectedOrderFilter = kategori) }
+        loadOrders(kategori)
+    }
+
+    fun loadOrders(kategori: String? = _ui.value.selectedOrderFilter) {
         if (!c.session.isLoggedIn()) return
         viewModelScope.launch {
             runCatching {

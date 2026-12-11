@@ -11,11 +11,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -89,10 +91,10 @@ private fun TamafarmRoot(
 
     val tabs = listOf(
         BottomTab("home", "Beranda", Icons.Default.Home),
-        BottomTab("orders", "Pesanan", Icons.Default.ReceiptLong),
-        BottomTab("scan_ai", "Scan AI", Icons.Default.CameraAlt),
-        BottomTab("consult", "Konsultasi", Icons.Default.SupportAgent),
-        BottomTab("profile", "Profil", Icons.Default.Person)
+        BottomTab("catalog", "Katalog", Icons.Default.Storefront),
+        BottomTab("orders", "Pesanan", Icons.AutoMirrored.Filled.ReceiptLong),
+        BottomTab("consult", "Chat", Icons.Default.ChatBubbleOutline),
+        BottomTab("profile", "Akun", Icons.Default.PersonOutline)
     )
 
     val navBackStackEntry by nav.currentBackStackEntryAsState()
@@ -117,7 +119,7 @@ private fun TamafarmRoot(
                                 }
                             },
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label, maxLines = 1) },
+                            label = { Text(tab.label, maxLines = 1, fontSize = 11.sp) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = ShellRed,
                                 selectedTextColor = TankTeal,
@@ -135,13 +137,46 @@ private fun TamafarmRoot(
                     HomeCatalogScreen(
                         ui = ui,
                         vm = vm,
+                        isCatalogTab = false,
                         onOpenCart = { nav.navigate("cart") },
                         onOpenScanAi = { nav.navigate("scan_ai") },
-                        onOpenWebPortal = {
-                            val encodedUrl = URLEncoder.encode(ui.baseUrl, StandardCharsets.UTF_8.name())
-                            nav.navigate("webview?url=$encodedUrl&title=Portal+Web+Tamafarm")
-                        },
+                        onOpenProduct = { prodId -> nav.navigate("product_detail/$prodId") },
+                        onOpenCatalogAll = { nav.navigate("catalog") },
+                        onOpenConsult = { nav.navigate("consult") },
                         onOpenAuth = { nav.navigate("auth") }
+                    )
+                }
+
+                composable("catalog") {
+                    HomeCatalogScreen(
+                        ui = ui,
+                        vm = vm,
+                        isCatalogTab = true,
+                        onOpenCart = { nav.navigate("cart") },
+                        onOpenScanAi = { nav.navigate("scan_ai") },
+                        onOpenProduct = { prodId -> nav.navigate("product_detail/$prodId") },
+                        onOpenCatalogAll = {},
+                        onOpenConsult = { nav.navigate("consult") },
+                        onOpenAuth = { nav.navigate("auth") }
+                    )
+                }
+
+                composable(
+                    route = "product_detail/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.IntType })
+                ) { backStack ->
+                    val prodId = backStack.arguments?.getInt("id") ?: 0
+                    ProductDetailScreen(
+                        productId = prodId,
+                        ui = ui,
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onOpenCart = { nav.navigate("cart") },
+                        onBuyNow = {
+                            if (ui.isLoggedIn) nav.navigate("checkout")
+                            else nav.navigate("auth")
+                        },
+                        onAskProduct = { nav.navigate("consult") }
                     )
                 }
 
@@ -154,6 +189,11 @@ private fun TamafarmRoot(
                         ui = ui,
                         vm = vm,
                         onBack = { nav.popBackStack() },
+                        onBrowseProducts = {
+                            nav.navigate("catalog") {
+                                popUpTo("home")
+                            }
+                        },
                         onCheckout = {
                             if (ui.isLoggedIn) nav.navigate("checkout")
                             else nav.navigate("auth")
@@ -267,10 +307,34 @@ private fun TamafarmRoot(
                 }
 
                 composable("profile") {
-                    ProfileAndSecurityScreen(
+                    ProfileAccountScreen(
                         ui = ui,
                         vm = vm,
-                        onOpenAuth = { nav.navigate("auth") }
+                        onOpenAuth = { nav.navigate("auth") },
+                        onOpenEditProfile = { nav.navigate("edit_profile") },
+                        onOpenOrders = { nav.navigate("orders") },
+                        onOpenConsult = { nav.navigate("consult") },
+                        onOpenWebPortal = {
+                            val encodedUrl = URLEncoder.encode(ui.baseUrl, StandardCharsets.UTF_8.name())
+                            nav.navigate("webview?url=$encodedUrl&title=Portal+Web+Tamafarm")
+                        },
+                        onOpenDiagnostics = { nav.navigate("system_diagnostics") }
+                    )
+                }
+
+                composable("edit_profile") {
+                    EditProfileScreen(
+                        ui = ui,
+                        vm = vm,
+                        onBack = { nav.popBackStack() }
+                    )
+                }
+
+                composable("system_diagnostics") {
+                    SystemDiagnosticsScreen(
+                        ui = ui,
+                        vm = vm,
+                        onBack = { nav.popBackStack() }
                     )
                 }
 

@@ -1,6 +1,7 @@
 package iffan.budhi.uas_pml.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -11,6 +12,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -18,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,7 +49,6 @@ fun ConsultScreen(
         vm.ensureConsultSession()
     }
 
-    // Auto-polling riwayat chat setiap 2.5 detik agar balasan Admin Web langsung tampil di HP
     LaunchedEffect(ui.consultCustomerId) {
         while (true) {
             delay(2500)
@@ -63,7 +67,6 @@ fun ConsultScreen(
             .fillMaxSize()
             .background(FoamBg)
     ) {
-        // Header Status Dinamis Profesional
         Surface(color = PureWhite, shadowElevation = 2.dp) {
             Row(
                 modifier = Modifier
@@ -146,7 +149,6 @@ fun ConsultScreen(
             }
         }
 
-        // 1 Ruang Chat Tunggal (Menampilkan Pesan Pelanggan, Asisten AI, dan Admin Tamafarm)
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -261,7 +263,6 @@ fun ConsultScreen(
             }
         }
 
-        // Quick Action Chips
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -287,7 +288,6 @@ fun ConsultScreen(
             }
         }
 
-        // Bottom Input Bar
         Surface(color = PureWhite, shadowElevation = 4.dp) {
             Row(
                 modifier = Modifier
@@ -326,125 +326,339 @@ fun ConsultScreen(
 }
 
 @Composable
-fun ProfileAndSecurityScreen(
+fun ProfileAccountScreen(
     ui: MainUiState,
     vm: TamafarmViewModel,
-    onOpenAuth: () -> Unit
+    onOpenAuth: () -> Unit,
+    onOpenEditProfile: () -> Unit,
+    onOpenOrders: () -> Unit,
+    onOpenConsult: () -> Unit,
+    onOpenWebPortal: () -> Unit,
+    onOpenDiagnostics: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(FoamBg)
+            .verticalScroll(rememberScrollState())
+    ) {
+        // Header Akun Marketplace
+        Surface(color = TankTeal) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 22.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(ShellRed),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val initial = (ui.userName.firstOrNull() ?: 'T').uppercase()
+                    Text(initial, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = PureWhite)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    if (ui.isLoggedIn) {
+                        Text(ui.userName, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = PureWhite)
+                        Text("@${ui.username} • Pelanggan Tamafarm", fontSize = 12.sp, color = MistBorder)
+                    } else {
+                        Text("Selamat Datang di Tamafarm", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = PureWhite)
+                        Text("Masuk untuk kelola pesanan & profil", fontSize = 12.sp, color = MistBorder)
+                    }
+                }
+                if (!ui.isLoggedIn) {
+                    Button(
+                        onClick = onOpenAuth,
+                        colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Masuk", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Menu Utama Pembeli
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Column {
+                    if (ui.isLoggedIn) {
+                        AccountMenuRow(
+                            icon = Icons.Default.Person,
+                            title = "Edit Profil & Alamat",
+                            subtitle = ui.buyerProfile?.alamat?.takeIf { it != "-" } ?: "Atur nama, nomor HP & alamat kirim",
+                            onClick = onOpenEditProfile
+                        )
+                        HorizontalDivider(color = FoamBg)
+                    }
+                    AccountMenuRow(
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                        title = "Pesanan Saya",
+                        subtitle = "Pantau penawaran, pembayaran & pengiriman",
+                        onClick = onOpenOrders
+                    )
+                    HorizontalDivider(color = FoamBg)
+                    AccountMenuRow(
+                        icon = Icons.Default.SupportAgent,
+                        title = "Pusat Bantuan & Konsultasi",
+                        subtitle = "Tanya Asisten AI atau Admin Tamafarm",
+                        onClick = onOpenConsult
+                    )
+                    HorizontalDivider(color = FoamBg)
+                    AccountMenuRow(
+                        icon = Icons.Default.Language,
+                        title = "Portal Web Tamafarm",
+                        subtitle = "Buka versi web resmi Tamafarm",
+                        onClick = onOpenWebPortal
+                    )
+                }
+            }
+
+            Text("Pengaturan Lanjutan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateMuted, modifier = Modifier.padding(start = 4.dp))
+
+            // Sub-menu terpisah untuk Diagnostik & Keamanan Sistem (UAS)
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Column {
+                    AccountMenuRow(
+                        icon = Icons.Default.Security,
+                        title = "Pengaturan & Keamanan Sistem",
+                        subtitle = "Server URL, Firebase, Enkripsi AES & Coroutine CRUD",
+                        onClick = onOpenDiagnostics
+                    )
+                    if (ui.isLoggedIn) {
+                        HorizontalDivider(color = FoamBg)
+                        AccountMenuRow(
+                            icon = Icons.AutoMirrored.Filled.ExitToApp,
+                            title = "Keluar dari Akun",
+                            subtitle = "Akhiri sesi login perangkat ini",
+                            tint = ShellRed,
+                            onClick = { vm.logout() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountMenuRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    tint: androidx.compose.ui.graphics.Color = TankTeal,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tint)
+            Text(subtitle, fontSize = 11.sp, color = SlateMuted, maxLines = 1)
+        }
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SlateMuted)
+    }
+}
+
+@Composable
+fun EditProfileScreen(
+    ui: MainUiState,
+    vm: TamafarmViewModel,
+    onBack: () -> Unit
 ) {
     var nama by remember(ui.buyerProfile, ui.userName) {
         mutableStateOf(ui.buyerProfile?.nama ?: ui.userName)
     }
     var noHp by remember(ui.buyerProfile) { mutableStateOf(ui.buyerProfile?.noHp ?: "") }
     var alamat by remember(ui.buyerProfile) { mutableStateOf(ui.buyerProfile?.alamat ?: "") }
+    var tipePembeli by remember(ui.buyerProfile) { mutableStateOf(ui.buyerProfile?.tipePembeli ?: "perorangan") }
+
+    Column(modifier = Modifier.fillMaxSize().background(FoamBg)) {
+        Surface(color = PureWhite, shadowElevation = 1.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = TankTeal)
+                }
+                Text("Edit Profil & Alamat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TankTeal)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = nama, onValueChange = { nama = it }, label = { Text("Nama Lengkap") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(value = noHp, onValueChange = { noHp = it }, label = { Text("No. HP / WhatsApp") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(value = alamat, onValueChange = { alamat = it }, label = { Text("Alamat Pengiriman") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
+                    Text("Tipe Pembeli", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TankTeal)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("perorangan", "restoran", "luar_negeri").forEach { tipe ->
+                            FilterChip(
+                                selected = tipePembeli == tipe,
+                                onClick = { tipePembeli = tipe },
+                                label = { Text(tipe.replace('_', ' '), fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { vm.updateProfile(nama, noHp, alamat, tipePembeli) },
+                        enabled = !ui.isLoading,
+                        colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("Simpan Perubahan", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SystemDiagnosticsScreen(
+    ui: MainUiState,
+    vm: TamafarmViewModel,
+    onBack: () -> Unit
+) {
+    var urlInput by remember(ui.baseUrl) { mutableStateOf(ui.baseUrl) }
     var txNote by remember { mutableStateOf("Batch uji Coroutine + AES") }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(FoamBg)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Profil, AES & Coroutine", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
-
-        // Akun & Firebase Status Card
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (ui.isLoggedIn) {
-                    Text("Akun: ${ui.userName} (@${ui.username})", fontWeight = FontWeight.Bold, color = TankTeal)
-                    Text(
-                        "Firebase Auth UID: ${ui.firebaseUid.ifBlank { "Menunggu sesi..." }}",
-                        fontSize = 12.sp,
-                        color = KelpGreen
-                    )
-                    Text("Server API: ${ui.baseUrl}", fontSize = 11.sp, color = SlateMuted)
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(onClick = { vm.logout() }) {
-                        Text("Keluar", color = ShellRed)
-                    }
-                } else {
-                    Text("Belum masuk ke akun pelanggan.", color = SlateMuted)
-                    Button(
-                        onClick = onOpenAuth,
-                        colors = ButtonDefaults.buttonColors(containerColor = ShellRed)
-                    ) { Text("Masuk / Daftar") }
+    Column(modifier = Modifier.fillMaxSize().background(FoamBg)) {
+        Surface(color = PureWhite, shadowElevation = 1.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = TankTeal)
                 }
+                Text("Pengaturan & Keamanan Sistem", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TankTeal)
             }
         }
 
-        // Data Master Terenkripsi AES
-        if (ui.isLoggedIn) {
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. Pengaturan Server URL
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Profil Master (Enkripsi AES-256-GCM)", fontWeight = FontWeight.Bold, color = TankTeal)
-                    OutlinedTextField(value = nama, onValueChange = { nama = it }, label = { Text("Nama") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(value = noHp, onValueChange = { noHp = it }, label = { Text("No. HP") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(value = alamat, onValueChange = { alamat = it }, label = { Text("Alamat") }, modifier = Modifier.fillMaxWidth(), maxLines = 2)
+                    Text("Koneksi Server Backend", fontWeight = FontWeight.Bold, color = TankTeal)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(onClick = { urlInput = "http://10.0.2.2:8088/" }, label = { Text("Emulator") })
+                        AssistChip(onClick = { urlInput = "http://localhost:8088/" }, label = { Text("USB adb reverse") })
+                    }
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Base URL Server") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Button(
-                        onClick = { vm.updateProfile(nama, noHp, alamat, ui.buyerProfile?.tipePembeli ?: "perorangan") },
+                        onClick = { vm.updateServerUrl(urlInput) },
                         colors = ButtonDefaults.buttonColors(containerColor = TankTeal),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Simpan Profil & Enkripsi AES") }
+                    ) { Text("Simpan Server URL") }
+                }
+            }
 
-                    ui.encryptedMaster?.let { enc ->
-                        HorizontalDivider(color = MistBorder)
-                        Text("Bukti Ciphertext di SQLite Lokal:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KelpGreen)
-                        Text("no_hp_enc: ${enc.noHpCipher}", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = SlateMuted)
-                        Text("alamat_enc: ${enc.alamatCipher}", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = SlateMuted)
+            // 2. Status Firebase Auth & Firestore
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Integrasi Firebase", fontWeight = FontWeight.Bold, color = TankTeal)
+                    Text("Firebase Auth UID: ${ui.firebaseUid.ifBlank { "Belum login" }}", fontSize = 12.sp, color = KelpGreen)
+                    Text("Firestore Listener: ${ui.firestoreSnapshots.size} dokumen pesanan terpantau", fontSize = 12.sp, color = SlateMuted)
+                }
+            }
+
+            // 3. Inspektor Enkripsi AES Master
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Enkripsi AES-256-GCM (Data Master)", fontWeight = FontWeight.Bold, color = TankTeal)
+                    val enc = ui.encryptedMaster
+                    if (enc != null) {
+                        Text("Plaintext HP: ${enc.noHpPlain}", fontSize = 12.sp, color = KelpGreen)
+                        Text("Ciphertext HP: ${enc.noHpCipher}", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = SlateMuted)
+                        Text("Ciphertext Alamat: ${enc.alamatCipher}", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = SlateMuted)
+                    } else {
+                        Text("Login & simpan profil untuk melihat hasil enkripsi AES data master.", fontSize = 12.sp, color = SlateMuted)
                     }
                 }
             }
-        }
 
-        // Coroutine CRUD + Thread Transactions
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Threads – Coroutine CRUD & Transaksi AES", fontWeight = FontWeight.Bold, color = TankTeal)
-                Text(
-                    "Menjalankan Insert -> Update -> Select SQLite di Dispatchers.IO dengan payload terenkripsi AES & sinkron ke /api/pembeli/thread-transactions.",
-                    fontSize = 12.sp,
-                    color = SlateMuted
-                )
-                OutlinedTextField(
-                    value = txNote,
-                    onValueChange = { txNote = it },
-                    label = { Text("Catatan Transaksi (akan dienkripsi AES)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                Button(
-                    onClick = { vm.runCoroutineCrudBenchmark(ui.products.firstOrNull(), 2, txNote) },
-                    colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Jalankan Coroutine CRUD + Sync Server")
-                }
-                ui.lastBenchmarkSummary?.let { summary ->
-                    Text(summary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TankTeal)
-                }
+            // 4. Threads - Coroutine CRUD & Transaksi AES
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Threads – Coroutine CRUD & Transaksi AES", fontWeight = FontWeight.Bold, color = TankTeal)
+                    Text(
+                        "Menjalankan Insert -> Update -> Select SQLite di Dispatchers.IO dengan payload AES & sinkron ke /api/pembeli/thread-transactions.",
+                        fontSize = 12.sp,
+                        color = SlateMuted
+                    )
+                    OutlinedTextField(
+                        value = txNote,
+                        onValueChange = { txNote = it },
+                        label = { Text("Catatan Transaksi (AES)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Button(
+                        onClick = { vm.runCoroutineCrudBenchmark(ui.products.firstOrNull(), 2, txNote) },
+                        colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Jalankan Coroutine CRUD + Sync Server") }
 
-                ui.localTransactions.take(5).forEach { tx ->
-                    Card(colors = CardDefaults.cardColors(containerColor = FoamBg)) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("${tx.namaProdukPlain} (${tx.jumlah}x)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TankTeal)
-                                IconButton(onClick = { vm.deleteLocalTransaction(tx.idTran) }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus", tint = ShellRed, modifier = Modifier.size(16.dp))
+                    ui.lastBenchmarkSummary?.let { summary ->
+                        Text(summary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TankTeal)
+                    }
+
+                    ui.localTransactions.take(5).forEach { tx ->
+                        Card(colors = CardDefaults.cardColors(containerColor = FoamBg)) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${tx.namaProdukPlain} (${tx.jumlah}x)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TankTeal)
+                                    IconButton(onClick = { vm.deleteLocalTransaction(tx.idTran) }, modifier = Modifier.size(24.dp)) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus", tint = ShellRed, modifier = Modifier.size(16.dp))
+                                    }
                                 }
+                                Text("Total: ${formatRupiah(tx.total)} • Mode: ${tx.mode} • Sync: ${if (tx.synced) "Ya" else "Lokal"}", fontSize = 11.sp, color = SlateMuted)
+                                Text("Dekripsi: ${tx.catatanPlain}", fontSize = 11.sp, color = KelpGreen)
+                                Text("AES Cipher: ${tx.catatanCipher.take(44)}...", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = SlateMuted)
                             }
-                            Text("Total: ${formatRupiah(tx.total)} • Mode: ${tx.mode} • Sync: ${if (tx.synced) "Ya" else "Lokal"}", fontSize = 11.sp, color = SlateMuted)
-                            Text("Dekripsi: ${tx.catatanPlain}", fontSize = 11.sp, color = KelpGreen)
-                            Text("AES Cipher: ${tx.catatanCipher.take(44)}...", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = SlateMuted)
                         }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
     }
 }
