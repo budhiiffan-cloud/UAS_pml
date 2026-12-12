@@ -432,6 +432,27 @@ private fun ProductGridCard(
                         )
                     }
                 }
+                if (product.stok <= 0.0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(TankTeal.copy(alpha = 0.58f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            color = ShellRed.copy(alpha = 0.92f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "Produk Habis",
+                                color = PureWhite,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             Column(modifier = Modifier.padding(10.dp)) {
@@ -543,6 +564,28 @@ fun ProductDetailScreen(
                 } else {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.SetMeal, contentDescription = null, tint = KelpGreen, modifier = Modifier.size(72.dp))
+                    }
+                }
+
+                if (product.stok <= 0.0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(TankTeal.copy(alpha = 0.58f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            color = ShellRed.copy(alpha = 0.94f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "Produk Habis",
+                                color = PureWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
 
@@ -669,7 +712,10 @@ fun ProductDetailScreen(
                 color = PureWhite,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onAskProduct() }
+                    .clickable {
+                        vm.setConsultProduct(product)
+                        onAskProduct()
+                    }
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),

@@ -304,6 +304,9 @@ fun OrderDetailScreen(
     val qrBitmap = remember(code) { generateQrBitmap(code, 300) }
     val context = LocalContext.current
     var previewProofUrl by remember { mutableStateOf<String?>(null) }
+    val proofThumbUrls = remember { mutableStateMapOf<Int, String>() }
+    var pendingProofBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingProofBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     val galleryProofLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -311,8 +314,8 @@ fun OrderDetailScreen(
         if (uri != null && order != null) {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             if (bytes != null) {
-                val jenis = if (order.bolehDp && order.totalDibayar <= 0.0) "dp" else "pelunasan"
-                vm.uploadProofViaSupabase(order.kodePesanan, order.idPesanan, jenis, bytes)
+                pendingProofBytes = bytes
+                pendingProofBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }
         }
     }
@@ -533,17 +536,40 @@ fun OrderDetailScreen(
                                     ) {
                                         Text(formatRupiah(pay.jumlah), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = ShellRed)
                                         if (pay.adaBukti) {
+                                            LaunchedEffect(pay.idPembayaran) {
+                                                if (!proofThumbUrls.containsKey(pay.idPembayaran)) {
+                                                    vm.fetchProofUrl(order.kodePesanan, pay.idPembayaran) { url ->
+                                                        proofThumbUrls[pay.idPembayaran] = url
+                                                    }
+                                                }
+                                            }
                                             TextButton(
                                                 onClick = {
-                                                    vm.fetchProofUrl(order.kodePesanan, pay.idPembayaran) { url ->
+                                                    val cached = proofThumbUrls[pay.idPembayaran]
+                                                    if (cached != null) previewProofUrl = cached
+                                                    else vm.fetchProofUrl(order.kodePesanan, pay.idPembayaran) { url ->
+                                                        proofThumbUrls[pay.idPembayaran] = url
                                                         previewProofUrl = url
                                                     }
                                                 },
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                             ) {
-                                                Text("Lihat Bukti", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                Text("Perbesar Bukti", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
+                                    }
+                                    proofThumbUrls[pay.idPembayaran]?.let { thumbUrl ->
+                                        AsyncImage(
+                                            model = thumbUrl,
+                                            contentDescription = "Thumbnail Bukti",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(140.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(PureWhite)
+                                                .clickable { previewProofUrl = thumbUrl }
+                                        )
                                     }
                                     if (!pay.catatanVerifikasi.isNullOrBlank()) {
                                         Text("Catatan Admin: ${pay.catatanVerifikasi}", fontSize = 11.sp, color = ShellRed)
@@ -594,6 +620,48 @@ fun OrderDetailScreen(
             }
         )
     }
+
+    val previewBmp = pendingProofBitmap
+    val previewBytes = pendingProofBytes
+    if (previewBmp != null && previewBytes != null && order != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingProofBitmap = null
+                pendingProofBytes = null
+            },
+            containerColor = PureWhite,
+            title = { Text("Pratinjau Bukti Transfer", fontWeight = FontWeight.Bold, color = TankTeal) },
+            text = {
+                Image(
+                    bitmap = previewBmp.asImageBitmap(),
+                    contentDescription = "Pratinjau Bukti",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FoamBg)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val jenis = if (order.bolehDp && order.totalDibayar <= 0.0) "dp" else "pelunasan"
+                        vm.uploadProofViaSupabase(order.kodePesanan, order.idPesanan, jenis, previewBytes)
+                        pendingProofBitmap = null
+                        pendingProofBytes = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ShellRed)
+                ) { Text("Kirim Bukti") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingProofBitmap = null
+                    pendingProofBytes = null
+                }) { Text("Batal") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -614,6 +682,8 @@ fun CameraXScreen(
     val executor = remember { Executors.newSingleThreadExecutor() }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var qrFoundOnce by remember { mutableStateOf(false) }
+    var capturedProofBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var capturedProofBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     val galleryTfliteLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -764,33 +834,69 @@ fun CameraXScreen(
                         ) { Text("Dari Galeri") }
                     }
                 } else if (mode == CameraMode.PROOF_CAPTURE && proofOrderCode != null) {
-                    Button(
-                        onClick = {
-                            val cap = imageCapture ?: return@Button
-                            cap.takePicture(
-                                executor,
-                                object : ImageCapture.OnImageCapturedCallback() {
-                                    override fun onCaptureSuccess(image: ImageProxy) {
-                                        val bmp = imageProxyToBitmap(image)
-                                        image.close()
-                                        if (bmp != null) {
-                                            val baos = ByteArrayOutputStream()
-                                            bmp.compress(Bitmap.CompressFormat.JPEG, 85, baos)
-                                            vm.uploadProofViaSupabase(proofOrderCode, proofOrderId, proofJenis, baos.toByteArray())
-                                            ContextCompat.getMainExecutor(context).execute {
-                                                onProofUploaded()
+                    val capBmp = capturedProofBitmap
+                    val capBytes = capturedProofBytes
+                    if (capBmp != null && capBytes != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Pratinjau Foto Bukti Pembayaran", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TankTeal)
+                            Image(
+                                bitmap = capBmp.asImageBitmap(),
+                                contentDescription = "Pratinjau Bukti CameraX",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(170.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(PureWhite)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        capturedProofBitmap = null
+                                        capturedProofBytes = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Foto Ulang") }
+                                Button(
+                                    onClick = {
+                                        vm.uploadProofViaSupabase(proofOrderCode, proofOrderId, proofJenis, capBytes)
+                                        onProofUploaded()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Kirim Bukti", fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                val cap = imageCapture ?: return@Button
+                                cap.takePicture(
+                                    executor,
+                                    object : ImageCapture.OnImageCapturedCallback() {
+                                        override fun onCaptureSuccess(image: ImageProxy) {
+                                            val bmp = imageProxyToBitmap(image)
+                                            image.close()
+                                            if (bmp != null) {
+                                                val baos = ByteArrayOutputStream()
+                                                bmp.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                                                val bytes = baos.toByteArray()
+                                                ContextCompat.getMainExecutor(context).execute {
+                                                    capturedProofBitmap = bmp
+                                                    capturedProofBytes = bytes
+                                                }
                                             }
                                         }
-                                    }
 
-                                    override fun onError(exception: ImageCaptureException) {}
-                                }
-                            )
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
-                        modifier = Modifier.fillMaxWidth().height(50.dp)
-                    ) {
-                        Text("Ambil Foto & Kirim Bukti", fontWeight = FontWeight.Bold)
+                                        override fun onError(exception: ImageCaptureException) {}
+                                    }
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                        ) {
+                            Text("Ambil Foto Bukti", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

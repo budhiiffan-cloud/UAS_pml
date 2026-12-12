@@ -83,6 +83,7 @@ data class MainUiState(
     val consultChatToken: String? = null,
     val consultMode: String = "ai", // "ai" | "admin"
     val isAiTyping: Boolean = false,
+    val consultProduct: ProdukDto? = null,
     val consultMessages: List<ConsultMessageDto> = emptyList(),
     val lastScanResult: LobsterClassificationResult? = null,
     val lastScanBitmap: Bitmap? = null,
@@ -766,9 +767,14 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setConsultProduct(product: ProdukDto?) {
+        _ui.update { it.copy(consultProduct = product) }
+    }
+
     fun sendConsultMessage(prompt: String, productId: Int? = null) {
         val clean = prompt.trim()
         if (clean.isEmpty()) return
+        val activeProductId = productId ?: _ui.value.consultProduct?.idProduk
 
         val lower = clean.lowercase()
         val wantsAdmin = lower.contains("chat admin") || lower.contains("hubungi admin")
@@ -804,7 +810,7 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
                     val body = mutableMapOf<String, Any>("prompt" to clean)
                     if (cid != null) body["id_pelanggan"] = cid
                     if (scanBadge != null) body["scan_result"] = scanBadge
-                    if (productId != null) body["id_produk"] = productId
+                    if (activeProductId != null) body["id_produk"] = activeProductId
 
                     val res = c.api.tamafarm().askGeminiAi(body, token)
                     val data = res.body()?.data
@@ -826,9 +832,11 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
                         _ui.update { it.copy(consultMessages = it.consultMessages + aiBubble) }
                     }
                 } else if (cid != null) {
+                    val adminPayload = mutableMapOf<String, Any>("isi_pesan" to clean, "pengirim" to "pelanggan")
+                    if (activeProductId != null) adminPayload["id_produk"] = activeProductId
                     c.api.tamafarm().sendConsultationMessage(
                         cid,
-                        mapOf("isi_pesan" to clean, "pengirim" to "pelanggan"),
+                        adminPayload,
                         token
                     )
                     val msgRes = c.api.tamafarm().getConsultationMessages(cid, token)
