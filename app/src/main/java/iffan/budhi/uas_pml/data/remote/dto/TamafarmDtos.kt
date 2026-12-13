@@ -1,6 +1,39 @@
 package iffan.budhi.uas_pml.data.remote.dto
 
+import com.google.gson.JsonDeserializationContext
+import com.google.gson.JsonDeserializer
+import com.google.gson.JsonElement
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
+import iffan.budhi.uas_pml.data.local.security.AesCryptoHelper
+import java.lang.reflect.Type
+
+/**
+ * Menangani field Double? dari API yang mungkin berupa angka, string angka,
+ * atau string terenkripsi AES agar tidak menyebabkan NumberFormatException saat parsing.
+ */
+class SafeNullableDoubleAdapter : JsonDeserializer<Double?> {
+    override fun deserialize(
+        json: JsonElement?,
+        typeOfT: Type?,
+        context: JsonDeserializationContext?
+    ): Double? {
+        if (json == null || json.isJsonNull) return null
+        if (json.isJsonPrimitive) {
+            val prim = json.asJsonPrimitive
+            if (prim.isNumber) return prim.asDouble
+            if (prim.isString) {
+                val raw = prim.asString.trim()
+                if (raw.isEmpty()) return null
+                raw.toDoubleOrNull()?.let { return it }
+                if (raw.startsWith("AES:")) {
+                    return AesCryptoHelper.decrypt(raw).toDoubleOrNull()
+                }
+            }
+        }
+        return null
+    }
+}
 
 data class UserDto(
     @SerializedName("id_user") val idUser: Int = 0,
@@ -46,8 +79,12 @@ data class ProdukDto(
     val harga: Long = 0,
     @SerializedName("harga_usd") val hargaUsd: Double? = null,
     val stok: Double = 0.0,
-    @SerializedName("moq_restoran") val moqRestoran: Double? = null,
-    @SerializedName("moq_luar_negeri") val moqLuarNegeri: Double? = null,
+    @SerializedName("moq_restoran")
+    @JsonAdapter(SafeNullableDoubleAdapter::class)
+    val moqRestoran: Double? = null,
+    @SerializedName("moq_luar_negeri")
+    @JsonAdapter(SafeNullableDoubleAdapter::class)
+    val moqLuarNegeri: Double? = null,
     @SerializedName("gambar_url") val gambarUrl: String? = null,
     @SerializedName("is_best_seller") val isBestSeller: Boolean = false,
     val kategori: KategoriDto? = null

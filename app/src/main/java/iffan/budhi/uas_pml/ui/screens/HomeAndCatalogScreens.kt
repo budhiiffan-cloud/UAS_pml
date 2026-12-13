@@ -117,9 +117,6 @@ fun HomeCatalogScreen(
                                 Icon(Icons.Default.Close, contentDescription = "Hapus", tint = SlateMuted, modifier = Modifier.size(16.dp))
                             }
                         }
-                        IconButton(onClick = onOpenScanAi, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Default.PhotoCamera, contentDescription = "Scan AI", tint = KelpGreen, modifier = Modifier.size(19.dp))
-                        }
                     }
                 }
 
@@ -228,23 +225,23 @@ fun HomeCatalogScreen(
                                             fontWeight = FontWeight.ExtraBold
                                         )
                                         Text(
-                                            text = "Cek kesegaran lobster dengan Kamera AI sebelum pesan.",
+                                            text = "Lobster air tawar segar & paket kemitraan langsung dari tambak.",
                                             color = MistBorder,
                                             fontSize = 11.sp
                                         )
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     FilledTonalButton(
-                                        onClick = onOpenScanAi,
+                                        onClick = onOpenConsult,
                                         colors = ButtonDefaults.filledTonalButtonColors(
                                             containerColor = PureWhite,
                                             contentColor = TankTeal
                                         ),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Scan AI", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Chat AI", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -310,7 +307,7 @@ fun HomeCatalogScreen(
                                     )
                                 )
                             }
-                            items(ui.categories) { cat ->
+                            items(ui.categories.filterNot { it.namaKategori.equals("Lobster Hidup", ignoreCase = true) }) { cat ->
                                 FilterChip(
                                     selected = ui.selectedCategoryId == cat.idKategori,
                                     onClick = { vm.selectCategory(cat.idKategori) },

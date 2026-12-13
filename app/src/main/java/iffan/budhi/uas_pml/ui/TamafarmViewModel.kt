@@ -272,8 +272,9 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
                 coroutineScope {
                     val catDeferred = async { c.api.tamafarm().getCategories() }
                     val prodDeferred = async { c.api.tamafarm().getProducts() }
-                    val cats = catDeferred.await().body()?.data ?: emptyList()
                     val prods = prodDeferred.await().body()?.data ?: emptyList()
+                    val cats = (catDeferred.await().body()?.data ?: emptyList())
+                        .ifEmpty { prods.mapNotNull { it.kategori }.distinctBy { it.idKategori } }
                     _ui.update { it.copy(categories = cats, products = prods, isRefreshingCatalog = false) }
                 }
             }.onFailure { err ->
@@ -807,6 +808,9 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
 
                 if (useAiEndpoint) {
                     val scanBadge = _ui.value.lastScanResult?.let { "${it.label} (${(it.confidence * 100).toInt()}%)" }
+                    if (scanBadge != null) {
+                        _ui.update { it.copy(lastScanResult = null, lastScanBitmap = null) }
+                    }
                     val body = mutableMapOf<String, Any>("prompt" to clean)
                     if (cid != null) body["id_pelanggan"] = cid
                     if (scanBadge != null) body["scan_result"] = scanBadge
@@ -856,6 +860,16 @@ class TamafarmViewModel(application: Application) : AndroidViewModel(application
     }
 
     // --- TFLITE ---
+
+    fun clearScanResult() {
+        _ui.update { it.copy(lastScanResult = null, lastScanBitmap = null) }
+    }
+
+    fun askAiAboutLastScan() {
+        val scan = _ui.value.lastScanResult ?: return
+        val pct = (scan.confidence * 100).toInt()
+        sendConsultMessage("Hasil scan TFLite lobster saya menunjukkan ${scan.label} ($pct%). Tolong jelaskan kondisi dan cara penanganannya.")
+    }
 
     fun classifyLobsterBitmap(bitmap: Bitmap, onDone: (LobsterClassificationResult) -> Unit = {}) {
         viewModelScope.launch {

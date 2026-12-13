@@ -138,7 +138,7 @@ fun ConsultScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Default.Verified, contentDescription = null, tint = KelpGreen, modifier = Modifier.size(18.dp))
@@ -147,8 +147,12 @@ fun ConsultScreen(
                         "Hasil Scan TFLite: ${scan.label} (${(scan.confidence * 100).toInt()}%)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TankTeal
+                        color = TankTeal,
+                        modifier = Modifier.weight(1f)
                     )
+                    IconButton(onClick = { vm.clearScanResult() }, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Tutup hasil scan", tint = SlateMuted, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
@@ -595,7 +599,6 @@ fun SystemDiagnosticsScreen(
     onBack: () -> Unit
 ) {
     var urlInput by remember(ui.baseUrl) { mutableStateOf(ui.baseUrl) }
-    var txNote by remember { mutableStateOf("Batch uji Coroutine + AES") }
 
     Column(modifier = Modifier.fillMaxSize().background(FoamBg)) {
         Surface(color = PureWhite, shadowElevation = 1.dp) {
@@ -660,54 +663,6 @@ fun SystemDiagnosticsScreen(
                         Text("Ciphertext Alamat: ${enc.alamatCipher}", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = SlateMuted)
                     } else {
                         Text("Login & simpan profil untuk melihat hasil enkripsi AES data master.", fontSize = 12.sp, color = SlateMuted)
-                    }
-                }
-            }
-
-            // 4. Threads - Coroutine CRUD & Transaksi AES
-            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Threads – Coroutine CRUD & Transaksi AES", fontWeight = FontWeight.Bold, color = TankTeal)
-                    Text(
-                        "Menjalankan Insert -> Update -> Select SQLite di Dispatchers.IO dengan payload AES & sinkron ke /api/pembeli/thread-transactions.",
-                        fontSize = 12.sp,
-                        color = SlateMuted
-                    )
-                    OutlinedTextField(
-                        value = txNote,
-                        onValueChange = { txNote = it },
-                        label = { Text("Catatan Transaksi (AES)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Button(
-                        onClick = { vm.runCoroutineCrudBenchmark(ui.products.firstOrNull(), 2, txNote) },
-                        colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Jalankan Coroutine CRUD + Sync Server") }
-
-                    ui.lastBenchmarkSummary?.let { summary ->
-                        Text(summary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TankTeal)
-                    }
-
-                    ui.localTransactions.take(5).forEach { tx ->
-                        Card(colors = CardDefaults.cardColors(containerColor = FoamBg)) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("${tx.namaProdukPlain} (${tx.jumlah}x)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TankTeal)
-                                    IconButton(onClick = { vm.deleteLocalTransaction(tx.idTran) }, modifier = Modifier.size(24.dp)) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus", tint = ShellRed, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                                Text("Total: ${formatRupiah(tx.total)} • Mode: ${tx.mode} • Sync: ${if (tx.synced) "Ya" else "Lokal"}", fontSize = 11.sp, color = SlateMuted)
-                                Text("Dekripsi: ${tx.catatanPlain}", fontSize = 11.sp, color = KelpGreen)
-                                Text("AES Cipher: ${tx.catatanCipher.take(44)}...", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = SlateMuted)
-                            }
-                        }
                     }
                 }
             }

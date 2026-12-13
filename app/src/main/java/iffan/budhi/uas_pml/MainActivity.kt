@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -112,10 +114,14 @@ private fun TamafarmRoot(
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
-                                nav.navigate(tab.route) {
-                                    popUpTo("home") { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
+                                if (tab.route == "home") {
+                                    nav.popBackStack("home", inclusive = false)
+                                } else {
+                                    nav.navigate(tab.route) {
+                                        popUpTo("home") { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
                                 }
                             },
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
@@ -132,7 +138,14 @@ private fun TamafarmRoot(
         }
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
-            NavHost(navController = nav, startDestination = "home") {
+            NavHost(
+                navController = nav,
+                startDestination = "home",
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None }
+            ) {
                 composable("home") {
                     HomeCatalogScreen(
                         ui = ui,
@@ -241,7 +254,8 @@ private fun TamafarmRoot(
                         },
                         onCaptureProof = { oCode, oId, jenis ->
                             nav.navigate("proof_capture/$oCode/$oId/$jenis")
-                        }
+                        },
+                        onOpenScanAi = { nav.navigate("scan_ai") }
                     )
                 }
 
@@ -252,7 +266,13 @@ private fun TamafarmRoot(
                         vm = vm,
                         onBack = { nav.popBackStack() },
                         onQrDetected = {},
-                        onOpenConsultWithScan = { nav.navigate("consult") },
+                        onOpenConsultWithScan = {
+                            vm.askAiAboutLastScan()
+                            nav.navigate("consult") {
+                                popUpTo("home") { saveState = false }
+                                launchSingleTop = true
+                            }
+                        },
                         onProofUploaded = {}
                     )
                 }

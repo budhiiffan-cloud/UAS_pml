@@ -294,7 +294,8 @@ fun OrderDetailScreen(
     vm: TamafarmViewModel,
     onBack: () -> Unit,
     onOpenWebView: (String, String) -> Unit,
-    onCaptureProof: (String, Int, String) -> Unit
+    onCaptureProof: (String, Int, String) -> Unit,
+    onOpenScanAi: () -> Unit
 ) {
     LaunchedEffect(code) {
         vm.loadOrderDetail(code)
@@ -484,8 +485,16 @@ fun OrderDetailScreen(
                 }
             }
 
-            // 6. Konfirmasi Diterima
+            // 6. Cek Kondisi Lobster AI (saat paket dikirim) & Konfirmasi Diterima
             if (order.pengiriman?.statusPengiriman == "dikirim") {
+                OutlinedButton(
+                    onClick = onOpenScanAi,
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Cek Kondisi Lobster (AI)", fontWeight = FontWeight.Bold)
+                }
                 Button(
                     onClick = { vm.confirmOrderReceived(order.kodePesanan) },
                     colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
