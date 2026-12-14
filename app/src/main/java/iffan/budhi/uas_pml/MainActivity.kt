@@ -232,7 +232,6 @@ private fun TamafarmRoot(
                         ui = ui,
                         vm = vm,
                         onOpenDetail = { code -> nav.navigate("order_detail/$code") },
-                        onOpenQrScanner = { nav.navigate("qr_scanner") },
                         onOpenAuth = { nav.navigate("auth") }
                     )
                 }
@@ -335,8 +334,9 @@ private fun TamafarmRoot(
                         onOpenOrders = { nav.navigate("orders") },
                         onOpenConsult = { nav.navigate("consult") },
                         onOpenWebPortal = {
-                            val encodedUrl = URLEncoder.encode(ui.baseUrl, StandardCharsets.UTF_8.name())
-                            nav.navigate("webview?url=$encodedUrl&title=Portal+Web+Tamafarm")
+                            val guideUrl = "https://digitani.ipb.ac.id/tips-budidaya-lobster-air-tawar-di-kolam-terpal/"
+                            val encodedUrl = URLEncoder.encode(guideUrl, StandardCharsets.UTF_8.name())
+                            nav.navigate("webview?url=$encodedUrl&title=Panduan+Budidaya+Lobster")
                         },
                         onOpenDiagnostics = { nav.navigate("system_diagnostics") }
                     )
@@ -365,8 +365,12 @@ private fun TamafarmRoot(
                         navArgument("title") { type = NavType.StringType; defaultValue = "Tamafarm Web" }
                     )
                 ) { backStack ->
-                    val url = backStack.arguments?.getString("url").orEmpty().ifBlank { ui.baseUrl }
-                    val title = backStack.arguments?.getString("title").orEmpty().ifBlank { "Tamafarm Web" }
+                    val rawUrl = backStack.arguments?.getString("url").orEmpty().ifBlank { ui.baseUrl }
+                    val url = if (rawUrl.contains("%3A", ignoreCase = true) || rawUrl.contains("%2F", ignoreCase = true)) {
+                        runCatching { java.net.URLDecoder.decode(rawUrl, StandardCharsets.UTF_8.name()) }.getOrDefault(rawUrl)
+                    } else rawUrl
+                    val rawTitle = backStack.arguments?.getString("title").orEmpty().ifBlank { "Tamafarm Web" }
+                    val title = rawTitle.replace('+', ' ')
                     WebViewScreen(
                         url = url,
                         title = title,

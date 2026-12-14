@@ -469,9 +469,9 @@ fun ProfileAccountScreen(
                     )
                     HorizontalDivider(color = FoamBg)
                     AccountMenuRow(
-                        icon = Icons.Default.Language,
-                        title = "Portal Web Tamafarm",
-                        subtitle = "Buka versi web resmi Tamafarm",
+                        icon = Icons.Default.MenuBook,
+                        title = "Panduan Budidaya Lobster",
+                        subtitle = "Tips budidaya lobster air tawar di kolam terpal",
                         onClick = onOpenWebPortal
                     )
                 }

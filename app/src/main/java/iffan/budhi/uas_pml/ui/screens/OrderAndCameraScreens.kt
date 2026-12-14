@@ -79,7 +79,6 @@ fun OrdersScreen(
     ui: MainUiState,
     vm: TamafarmViewModel,
     onOpenDetail: (String) -> Unit,
-    onOpenQrScanner: () -> Unit,
     onOpenAuth: () -> Unit
 ) {
     LaunchedEffect(ui.isLoggedIn) {
@@ -115,11 +114,6 @@ fun OrdersScreen(
                             fontSize = 11.sp,
                             color = KelpGreen
                         )
-                    }
-                    FilledTonalButton(onClick = onOpenQrScanner) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Scan QR", fontSize = 12.sp)
                     }
                 }
 
@@ -221,7 +215,7 @@ fun OrdersScreen(
 }
 
 @Composable
-private fun OrderStatusStepper(status: String) {
+private fun OrderStatusStepper(status: String, shippingStatus: String? = null) {
     val isCancelled = status == "ditolak" || status == "dibatalkan"
     if (isCancelled) {
         Surface(color = ShellRed.copy(alpha = 0.12f), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -234,12 +228,11 @@ private fun OrderStatusStepper(status: String) {
         return
     }
 
-    val currentStep = when (status) {
-        "menunggu_persetujuan" -> 0
-        "disetujui", "menunggu_dp" -> 1
-        "dp_dibayar", "diproses" -> 2
-        "dikirim", "diterima", "menunggu_pelunasan" -> 3
-        "lunas" -> 4
+    val currentStep = when {
+        shippingStatus == "diterima" -> 4
+        shippingStatus == "dikirim" || status == "dikirim" || status == "diterima" || status == "menunggu_pelunasan" -> 3
+        status == "lunas" || status == "dp_dibayar" || status == "diproses" -> 2
+        status == "disetujui" || status == "menunggu_dp" -> 1
         else -> 0
     }
     val labels = listOf("Diajukan", "Penawaran", "Bayar", "Dikirim", "Selesai")
@@ -302,12 +295,12 @@ fun OrderDetailScreen(
     }
 
     val order = ui.selectedOrderDetail
-    val qrBitmap = remember(code) { generateQrBitmap(code, 300) }
     val context = LocalContext.current
     var previewProofUrl by remember { mutableStateOf<String?>(null) }
     val proofThumbUrls = remember { mutableStateMapOf<Int, String>() }
     var pendingProofBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingProofBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var readyToUploadProof by remember { mutableStateOf(false) }
 
     val galleryProofLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -355,24 +348,15 @@ fun OrderDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Visual Stepper / Timeline Status
-            OrderStatusStepper(order.statusPesanan)
+            OrderStatusStepper(order.statusPesanan, order.pengiriman?.statusPengiriman)
 
-            // 2. Ringkasan Status & QR Code
+            // 2. Ringkasan Status
             Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
-                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(formatOrderStatus(order.statusPesanan), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
-                        Text("Penawaran: ${order.statusPenawaran ?: "menunggu"}", fontSize = 12.sp, color = KelpGreen)
-                        Text("Total: ${formatRupiah(order.total)}", fontWeight = FontWeight.Bold, color = ShellRed)
-                        Text("Terbayar: ${formatRupiah(order.totalDibayar)}", fontSize = 12.sp, color = SlateMuted)
-                    }
-                    if (qrBitmap != null) {
-                        Image(
-                            bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = "QR Pesanan",
-                            modifier = Modifier.size(84.dp)
-                        )
-                    }
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(formatOrderStatus(order.statusPesanan), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = TankTeal)
+                    Text("Penawaran: ${order.statusPenawaran ?: "menunggu"}", fontSize = 12.sp, color = KelpGreen)
+                    Text("Total: ${formatRupiah(order.total)}", fontWeight = FontWeight.Bold, color = ShellRed)
+                    Text("Terbayar: ${formatRupiah(order.totalDibayar)}", fontSize = 12.sp, color = SlateMuted)
                 }
             }
 
@@ -399,112 +383,65 @@ fun OrderDetailScreen(
                 }
             }
 
-            // 4. Pembayaran Midtrans (WebView) & Transfer Manual (CameraX + Supabase Storage)
-            if (order.statusPenawaran == "diterima" && order.statusPesanan != "lunas" && order.statusPesanan != "ditolak") {
+            // 4. Pembayaran Transfer Manual (CameraX + Supabase Storage)
+            val shippingStatus = order.pengiriman?.statusPengiriman
+            val isShippedOrDone = shippingStatus == "dikirim" || shippingStatus == "diterima" ||
+                order.statusPesanan in listOf("dikirim", "diterima", "lunas", "ditolak", "dibatalkan")
+            val hasPendingPayment = order.pembayaran.any { it.statusBayar == "menunggu" }
+            if (order.statusPenawaran == "diterima" && !isShippedOrDone && !hasPendingPayment) {
                 val jenis = if (order.bolehDp && order.totalDibayar <= 0.0) "dp" else "pelunasan"
                 Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Pembayaran (${jenis.uppercase()})", fontWeight = FontWeight.Bold, color = TankTeal)
+                        Text("Pembayaran Transfer Manual (${jenis.uppercase()})", fontWeight = FontWeight.Bold, color = TankTeal)
 
-                        if (order.pembayaranAktif) {
+                        Surface(color = FoamBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Instruksi Transfer", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TankTeal)
+                                val tf = order.transfer
+                                if (tf != null && !tf.bank.isNullOrBlank()) {
+                                    Text(
+                                        "Rekening: ${tf.bank} - ${tf.account} (${tf.holder})",
+                                        fontSize = 12.sp,
+                                        color = TankTeal
+                                    )
+                                } else {
+                                    Text("Silakan transfer sesuai total tagihan ke rekening admin Tamafarm.", fontSize = 12.sp, color = SlateMuted)
+                                }
+                            }
+                        }
+
+                        if (!readyToUploadProof) {
                             Button(
-                                onClick = {
-                                    vm.startMidtransPayment(order.kodePesanan, jenis) { url ->
-                                        onOpenWebView(url, "Midtrans Snap ${order.kodePesanan}")
-                                    }
-                                },
+                                onClick = { readyToUploadProof = true },
                                 colors = ButtonDefaults.buttonColors(containerColor = TankTeal),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Bayar Online (Midtrans)")
+                                Text("Saya Sudah Transfer • Upload Bukti")
                             }
-                            OutlinedButton(
-                                onClick = { vm.refreshMidtransStatus(order.kodePesanan) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Cek Status Pembayaran")
-                            }
-                        }
-
-                        order.transfer?.let { tf ->
-                            if (!tf.bank.isNullOrBlank()) {
-                                Text(
-                                    "Rekening: ${tf.bank} - ${tf.account} (${tf.holder})",
-                                    fontSize = 12.sp,
-                                    color = SlateMuted
-                                )
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { onCaptureProof(order.kodePesanan, order.idPesanan, jenis) },
-                                colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Foto Bukti", fontSize = 12.sp)
-                            }
-                            OutlinedButton(
-                                onClick = { galleryProofLauncher.launch("image/*") },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Dari Galeri", fontSize = 12.sp)
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { onCaptureProof(order.kodePesanan, order.idPesanan, jenis) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ShellRed),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Foto Bukti", fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { galleryProofLauncher.launch("image/*") },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Dari Galeri", fontSize = 12.sp)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 5. OpenStreetMaps Rute Pengiriman
-            val destLat = order.dataPengiriman?.latitude
-            val destLon = order.dataPengiriman?.longitude
-            if (destLat != null && destLon != null) {
-                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Peta Rute Pengiriman", fontWeight = FontWeight.Bold, color = TankTeal)
-                        Box(modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(12.dp))) {
-                            OsmInteractiveMap(
-                                origin = ui.osmRoute.origin,
-                                destination = GeoPoint(destLat, destLon),
-                                routePoints = ui.osmRoute.routePoints,
-                                interactivePicker = false,
-                                onPickDestination = {},
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Text(
-                            text = String.format("Jarak rute: %.1f km • Estimasi %d mnt", ui.osmRoute.distanceKm, ui.osmRoute.durationMinutes),
-                            fontSize = 12.sp,
-                            color = KelpGreen
-                        )
-                    }
-                }
-            }
-
-            // 6. Cek Kondisi Lobster AI (saat paket dikirim) & Konfirmasi Diterima
-            if (order.pengiriman?.statusPengiriman == "dikirim") {
-                OutlinedButton(
-                    onClick = onOpenScanAi,
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
-                ) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Cek Kondisi Lobster (AI)", fontWeight = FontWeight.Bold)
-                }
-                Button(
-                    onClick = { vm.confirmOrderReceived(order.kodePesanan) },
-                    colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text("Pesanan Sudah Diterima", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            // 7. Riwayat Pembayaran & Bukti Transfer
+            // 5. Riwayat Pembayaran & Bukti Transfer (tepat di bawah kartu Transfer Manual)
             if (order.pembayaran.isNotEmpty()) {
                 Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -587,6 +524,51 @@ fun OrderDetailScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // 5. OpenStreetMaps Rute Pengiriman
+            val destLat = order.dataPengiriman?.latitude
+            val destLon = order.dataPengiriman?.longitude
+            if (destLat != null && destLon != null) {
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Peta Rute Pengiriman", fontWeight = FontWeight.Bold, color = TankTeal)
+                        Box(modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(12.dp))) {
+                            OsmInteractiveMap(
+                                origin = ui.osmRoute.origin,
+                                destination = GeoPoint(destLat, destLon),
+                                routePoints = ui.osmRoute.routePoints,
+                                interactivePicker = false,
+                                onPickDestination = {},
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Text(
+                            text = String.format("Jarak rute: %.1f km • Estimasi %d mnt", ui.osmRoute.distanceKm, ui.osmRoute.durationMinutes),
+                            fontSize = 12.sp,
+                            color = KelpGreen
+                        )
+                    }
+                }
+            }
+
+            // 6. Cek Kondisi Lobster AI (saat paket dikirim) & Konfirmasi Diterima
+            if (order.pengiriman?.statusPengiriman == "dikirim") {
+                OutlinedButton(
+                    onClick = onOpenScanAi,
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Cek Kondisi Lobster (AI)", fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = { vm.confirmOrderReceived(order.kodePesanan) },
+                    colors = ButtonDefaults.buttonColors(containerColor = KelpGreen),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Pesanan Sudah Diterima", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -801,17 +783,17 @@ fun CameraXScreen(
                         Card(colors = CardDefaults.cardColors(containerColor = MistBorder)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Hasil Scan: ${res.label}", fontWeight = FontWeight.Bold, color = TankTeal)
                                     Text("Keyakinan: ${(res.confidence * 100).toInt()}%", fontSize = 12.sp, color = KelpGreen)
                                 }
+                                Spacer(Modifier.width(10.dp))
                                 Button(
                                     onClick = onOpenConsultWithScan,
                                     colors = ButtonDefaults.buttonColors(containerColor = TankTeal)
-                                ) { Text("Tanya AI", fontSize = 12.sp) }
+                                ) { Text("Tanya AI", fontSize = 12.sp, maxLines = 1) }
                             }
                         }
                     }
@@ -921,6 +903,7 @@ fun WebViewScreen(
     onBack: () -> Unit
 ) {
     var progress by remember { mutableIntStateOf(0) }
+    var webError by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().background(PureWhite)) {
         Row(
@@ -935,13 +918,34 @@ fun WebViewScreen(
         if (progress in 1..99) {
             LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = ShellRed)
         }
+        webError?.let { err ->
+            Surface(color = ShellRed.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Gagal memuat halaman: $err",
+                    color = ShellRed,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.loadWithOverviewMode = true
+                    settings.useWideViewPort = true
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: android.webkit.WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                webError = error?.description?.toString() ?: "Koneksi gagal"
+                            }
+                        }
                     }
                     webChromeClient = object : android.webkit.WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
